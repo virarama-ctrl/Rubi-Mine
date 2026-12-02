@@ -454,4 +454,35 @@ test('GitHub Actions cloud Android workflows enforce JDK 21, Android SDK 35, Gra
     fs.existsSync(path.join(root, 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png')),
     true
   );
+
+  // Firebase Android google-services.json is placed in android/app/, matches web config, and activates Google Services Gradle plugin
+  const googleServicesPath = path.join(root, 'android/app/google-services.json');
+  assert.equal(fs.existsSync(googleServicesPath), true);
+  const googleServices = JSON.parse(fs.readFileSync(googleServicesPath, 'utf8'));
+  const webFirebaseConfig = JSON.parse(
+    fs.readFileSync(path.join(root, 'firebase-applet-config.json'), 'utf8')
+  );
+  assert.equal(googleServices.project_info.project_id, webFirebaseConfig.projectId);
+  assert.equal(googleServices.project_info.project_number, webFirebaseConfig.messagingSenderId);
+  assert.equal(
+    googleServices.client[0].client_info.android_client_info.package_name,
+    'com.rubitechpark.rubimine'
+  );
+  const rootGradle = fs.readFileSync(path.join(root, 'android/build.gradle'), 'utf8');
+  const appGradle = fs.readFileSync(path.join(root, 'android/app/build.gradle'), 'utf8');
+  const gitignore = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
+  assert.match(rootGradle, /com\.google\.gms:google-services:/);
+  assert.match(appGradle, /apply plugin: 'com\.google\.gms\.google-services'/);
+
+  // Stable Debug Signing configuration & keystore protection (while keeping release signing intact)
+  assert.match(appGradle, /RUBI_DEBUG_STORE_FILE/);
+  assert.match(appGradle, /RUBI_UPLOAD_STORE_FILE/);
+  assert.match(gitignore, /\*\.jks/);
+  assert.match(gitignore, /\*\.keystore/);
+  assert.match(debugWorkflow, /secrets\.RUBI_DEBUG_KEYSTORE_BASE64/);
+  assert.match(debugWorkflow, /secrets\.RUBI_DEBUG_STORE_PASSWORD/);
+  assert.match(debugWorkflow, /secrets\.RUBI_DEBUG_KEY_ALIAS/);
+  assert.match(debugWorkflow, /secrets\.RUBI_DEBUG_KEY_PASSWORD/);
+  assert.match(debugWorkflow, /gradle :app:signingReport/);
+  assert.match(debugWorkflow, /rm -f "\$RUNNER_TEMP\/rubi-debug-keystore\.jks"/);
 });

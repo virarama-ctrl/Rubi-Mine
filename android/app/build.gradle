@@ -22,6 +22,18 @@ android {
     }
 
     signingConfigs {
+        debug {
+            // Stable Debug Keystore injected via GitHub Actions Secrets (or local gradle.properties).
+            // Keeps Debug SHA-1 / SHA-256 constant across all GitHub Actions runs for Firebase Google Sign-In.
+            def debugStorePath = project.findProperty("RUBI_DEBUG_STORE_FILE") ?: System.getenv("RUBI_DEBUG_STORE_FILE")
+            if (debugStorePath) {
+                storeFile file(debugStorePath)
+                storePassword project.findProperty("RUBI_DEBUG_STORE_PASSWORD") ?: System.getenv("RUBI_DEBUG_STORE_PASSWORD")
+                keyAlias project.findProperty("RUBI_DEBUG_KEY_ALIAS") ?: System.getenv("RUBI_DEBUG_KEY_ALIAS")
+                keyPassword project.findProperty("RUBI_DEBUG_KEY_PASSWORD") ?: System.getenv("RUBI_DEBUG_KEY_PASSWORD")
+            }
+        }
+
         release {
             // Configure via local ~/.gradle/gradle.properties or CI environment variables.
             // MUST use your existing Google Play App Signing upload keystore to update an existing app.
@@ -37,6 +49,7 @@ android {
 
     buildTypes {
         debug {
+            signingConfig signingConfigs.debug
             // Official Google AdMob Test IDs — ALWAYS used in debug/development builds.
             manifestPlaceholders = [
                 admobAppId: "ca-app-pub-3940256099942544~3347511713"
