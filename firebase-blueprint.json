@@ -1,0 +1,209 @@
+{
+  "entities": {
+    "BoosterInventory": {
+      "title": "Booster Inventory",
+      "description": "Owned counts for gameplay boosters",
+      "type": "object",
+      "properties": {
+        "hint": { "type": "integer" },
+        "undo": { "type": "integer" },
+        "shuffle": { "type": "integer" },
+        "extraMoves": { "type": "integer" }
+      },
+      "required": ["hint", "undo", "shuffle", "extraMoves"]
+    },
+    "PlayerEntitlements": {
+      "title": "Verified Non-Consumable Entitlements",
+      "description": "Server-verified permanent upgrades granted only through Google Play Billing",
+      "type": "object",
+      "properties": {
+        "adFree": { "type": "boolean" },
+        "bonusPack": { "type": "boolean" },
+        "themePack": { "type": "boolean" }
+      },
+      "required": ["adFree", "bonusPack", "themePack"]
+    },
+    "NotificationPreferences": {
+      "title": "Notification Preferences",
+      "description": "Player notification opt-in and category subscription flags",
+      "type": "object",
+      "properties": {
+        "masterEnabled": { "type": "boolean" },
+        "permissionAsked": { "type": "boolean" },
+        "permissionState": { "type": "string", "enum": ["default", "granted", "denied"] },
+        "categories": { "type": "object" }
+      }
+    },
+    "PlayerProfile": {
+      "title": "Player Profile & Progress",
+      "description": "Authenticated player profile, RUBI COINS, Level Keys, audio/notification settings, and 1,000-level progression",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "nickname": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "language": { "type": "string", "enum": ["en", "ta"] },
+        "currentLevel": { "type": "integer" },
+        "coins": { "type": "integer" },
+        "levelKeys": { "type": "integer" },
+        "dailyStreak": { "type": "integer" },
+        "lastDailyClaimDate": { "type": "string", "maxLength": 20 },
+        "adsWatchedCount": { "type": "integer" },
+        "adDailyDate": { "type": "string", "maxLength": 20 },
+        "adDailyCount": { "type": "integer" },
+        "adHintProgress": { "type": "integer" },
+        "adKeyProgress": { "type": "integer" },
+        "entitlements": { "$ref": "#/entities/PlayerEntitlements" },
+        "verifiedPurchaseTokens": { "type": "array" },
+        "activeTheme": { "type": "string", "enum": ["obsidian", "royal_amethyst", "emerald_vault", "solar_gold"] },
+        "tutorialSeen": { "type": "boolean" },
+        "soundEnabled": { "type": "boolean" },
+        "soundVolume": { "type": "integer" },
+        "musicEnabled": { "type": "boolean" },
+        "musicVolume": { "type": "integer" },
+        "hapticsEnabled": { "type": "boolean" },
+        "notificationPrefs": { "$ref": "#/entities/NotificationPreferences" },
+        "inboxReadIds": { "type": "array" },
+        "inboxClearedAt": { "type": "integer" },
+        "feedbackSubmitted": { "type": "boolean" },
+        "ratingPromptDismissed": { "type": "boolean" },
+        "boosters": { "$ref": "#/entities/BoosterInventory" },
+        "levelProgress": { "type": "object" },
+        "claimedChapterRewards": { "type": "array" },
+        "claimedAchievements": { "type": "array" },
+        "completedDailyDates": { "type": "array" },
+        "completedWeeklyKeys": { "type": "array" },
+        "keyUnlockedLevels": { "type": "array" },
+        "unlockedBonusLevels": { "type": "array" },
+        "completedBonusLevels": { "type": "array" },
+        "claimedRewardKeys": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "nickname",
+        "language",
+        "currentLevel",
+        "coins",
+        "dailyStreak",
+        "adsWatchedCount",
+        "soundEnabled",
+        "musicEnabled",
+        "hapticsEnabled",
+        "boosters",
+        "levelProgress",
+        "claimedChapterRewards",
+        "claimedAchievements",
+        "completedDailyDates",
+        "completedWeeklyKeys",
+        "claimedRewardKeys",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlayerFeedback": {
+      "title": "Player Feedback",
+      "description": "Optional in-app rating or feedback message submitted by player",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "category": { "type": "string", "enum": ["rating", "feedback"] },
+        "rating": { "type": "integer" },
+        "message": { "type": "string", "maxLength": 1000 },
+        "levelsCompleted": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "category", "levelsCompleted", "createdAt"]
+    },
+    "FcmTokenRecord": {
+      "title": "FCM Device Token Record",
+      "description": "Device Firebase Cloud Messaging token and notification category subscriptions",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "token": { "type": "string", "minLength": 10, "maxLength": 512 },
+        "platform": { "type": "string", "enum": ["web", "android"] },
+        "language": { "type": "string", "enum": ["en", "ta"] },
+        "masterEnabled": { "type": "boolean" },
+        "categories": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "token", "platform", "language", "masterEnabled", "categories", "createdAt", "updatedAt"]
+    },
+    "NotificationCampaign": {
+      "title": "Admin Notification Campaign",
+      "description": "Announcement or push campaign created from secure RUBI TECH PARK admin console",
+      "type": "object",
+      "properties": {
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "titleTa": { "type": "string", "maxLength": 120 },
+        "bodyEn": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "bodyTa": { "type": "string", "maxLength": 500 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "destinationUrl": { "type": "string", "maxLength": 500 },
+        "category": {
+          "type": "string",
+          "enum": ["game_updates", "new_games", "new_apps", "new_websites", "offers", "announcements"]
+        },
+        "targetAudience": { "type": "string", "maxLength": 40 },
+        "languageTarget": { "type": "string", "enum": ["all", "en", "ta"] },
+        "status": { "type": "string", "enum": ["draft", "scheduled", "sent"] },
+        "dedupeKey": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "scheduledAt": { "type": "integer" },
+        "sentAt": { "type": "integer" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "deliveryStats": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "titleEn",
+        "bodyEn",
+        "category",
+        "targetAudience",
+        "languageTarget",
+        "status",
+        "dedupeKey",
+        "createdByUid",
+        "deliveryStats",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "RUBI TECH PARK Admin",
+      "description": "Authorized admin UID registry",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/players/{playerId}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Private player save data keyed by Firebase Auth UID"
+    },
+    "/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/PlayerFeedback" },
+      "description": "Player-submitted feedback and rating notes"
+    },
+    "/fcmTokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/FcmTokenRecord" },
+      "description": "Registered FCM Web Push and Android tokens scoped to user UID"
+    },
+    "/notifications/{campaignId}": {
+      "schema": { "$ref": "#/entities/NotificationCampaign" },
+      "description": "Admin-managed announcements and push campaigns"
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Server-managed admin access allowlist"
+    }
+  }
+}

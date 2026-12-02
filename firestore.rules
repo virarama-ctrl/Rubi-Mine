@@ -1,0 +1,315 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedEmail() && (
+        request.auth.token.email == 'virarama@gmail.com'
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOptInt(data, k, max) {
+      let v = data.get(k, 0);
+      return v is int && v >= 0 && v <= max;
+    }
+
+    function isOptList(data, k, max) {
+      let v = data.get(k, []);
+      return v is list && v.size() <= max;
+    }
+
+    function isOptStr(data, k, max) {
+      let v = data.get(k, '');
+      return v == null || (v is string && v.size() <= max);
+    }
+
+    function isValidBoosters(b) {
+      return b is map
+        && b.size() == 4
+        && b.hint is int && b.hint >= 0 && b.hint <= 9999
+        && b.undo is int && b.undo >= 0 && b.undo <= 9999
+        && b.shuffle is int && b.shuffle >= 0 && b.shuffle <= 9999
+        && b.extraMoves is int && b.extraMoves >= 0 && b.extraMoves <= 9999;
+    }
+
+    function isValidEntitlements(e) {
+      return e is map
+        && e.size() == 3
+        && e.adFree is bool
+        && e.bonusPack is bool
+        && e.themePack is bool;
+    }
+
+    function isValidNotificationCategories(c) {
+      return c is map
+        && c.size() == 6
+        && c.game_updates is bool
+        && c.new_games is bool
+        && c.new_apps is bool
+        && c.new_websites is bool
+        && c.offers is bool
+        && c.announcements is bool;
+    }
+
+    function isValidNotificationPrefs(p) {
+      return p is map
+        && p.size() == 4
+        && p.masterEnabled is bool
+        && p.permissionAsked is bool
+        && p.permissionState in ['default', 'granted', 'denied']
+        && isValidNotificationCategories(p.categories);
+    }
+
+    function isValidPlayerKeys(data) {
+      return data.keys().hasOnly([
+          'uid', 'nickname', 'photoUrl', 'language', 'currentLevel', 'coins', 'levelKeys',
+          'dailyStreak', 'lastDailyClaimDate', 'adsWatchedCount', 'adDailyDate', 'adDailyCount',
+          'adHintProgress', 'adKeyProgress', 'entitlements', 'verifiedPurchaseTokens',
+          'activeTheme', 'tutorialSeen', 'soundEnabled', 'soundVolume',
+          'musicEnabled', 'musicVolume', 'hapticsEnabled', 'notificationPrefs',
+          'inboxReadIds', 'inboxClearedAt', 'feedbackSubmitted', 'ratingPromptDismissed',
+          'boosters', 'levelProgress', 'claimedChapterRewards', 'claimedAchievements',
+          'completedDailyDates', 'completedWeeklyKeys', 'keyUnlockedLevels',
+          'unlockedBonusLevels', 'completedBonusLevels', 'claimedRewardKeys',
+          'createdAt', 'updatedAt'
+        ]);
+    }
+
+    function isValidPlayerCore(data) {
+      return data.uid == request.auth.uid
+        && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 40
+        && isOptStr(data, 'photoUrl', 500)
+        && data.language in ['en', 'ta']
+        && data.currentLevel is int && data.currentLevel >= 1 && data.currentLevel <= 1000
+        && data.coins is int && data.coins >= 0 && data.coins <= 10000000
+        && isOptInt(data, 'levelKeys', 9999)
+        && data.dailyStreak is int && data.dailyStreak >= 0 && data.dailyStreak <= 10000
+        && isOptStr(data, 'lastDailyClaimDate', 20)
+        && data.adsWatchedCount is int && data.adsWatchedCount >= 0 && data.adsWatchedCount <= 100000;
+    }
+
+    function isValidPlayerEconomy(data) {
+      return isOptStr(data, 'adDailyDate', 20)
+        && isOptInt(data, 'adDailyCount', 100)
+        && isOptInt(data, 'adHintProgress', 10)
+        && isOptInt(data, 'adKeyProgress', 10)
+        && (!('entitlements' in data) || isValidEntitlements(data.entitlements))
+        && isOptList(data, 'verifiedPurchaseTokens', 200)
+        && data.get('activeTheme', 'obsidian') in ['obsidian', 'royal_amethyst', 'emerald_vault', 'solar_gold']
+        && data.get('tutorialSeen', false) is bool;
+    }
+
+    function isValidPlayerPreferences(data) {
+      return data.soundEnabled is bool
+        && isOptInt(data, 'soundVolume', 100)
+        && data.musicEnabled is bool
+        && isOptInt(data, 'musicVolume', 100)
+        && data.hapticsEnabled is bool
+        && (!('notificationPrefs' in data) || isValidNotificationPrefs(data.notificationPrefs))
+        && isOptList(data, 'inboxReadIds', 300)
+        && isOptInt(data, 'inboxClearedAt', 9999999999999)
+        && data.get('feedbackSubmitted', false) is bool
+        && data.get('ratingPromptDismissed', false) is bool;
+    }
+
+    function isValidPlayerProgress(data) {
+      return isValidBoosters(data.boosters)
+        && data.levelProgress is map && data.levelProgress.size() <= 1000
+        && data.claimedChapterRewards is list && data.claimedChapterRewards.size() <= 100
+        && data.claimedAchievements is list && data.claimedAchievements.size() <= 40
+        && data.completedDailyDates is list && data.completedDailyDates.size() <= 400
+        && data.completedWeeklyKeys is list && data.completedWeeklyKeys.size() <= 120
+        && isOptList(data, 'keyUnlockedLevels', 1000)
+        && isOptList(data, 'unlockedBonusLevels', 20)
+        && isOptList(data, 'completedBonusLevels', 20)
+        && data.claimedRewardKeys is list && data.claimedRewardKeys.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerProfile(data) {
+      return isValidPlayerKeys(data)
+        && isValidPlayerCore(data)
+        && isValidPlayerEconomy(data)
+        && isValidPlayerPreferences(data)
+        && isValidPlayerProgress(data);
+    }
+
+    function isValidPlayerCreate(playerId) {
+      let d = request.resource.data;
+      return isValidId(playerId)
+        && isOwner(playerId)
+        && isValidPlayerProfile(d)
+        && (!('entitlements' in d) || (d.entitlements.adFree == false && d.entitlements.bonusPack == false && d.entitlements.themePack == false))
+        && d.get('verifiedPurchaseTokens', []).size() == 0
+        && d.createdAt == request.time
+        && d.updatedAt == request.time;
+    }
+
+    function isValidPlayerUpdate(playerId) {
+      let d = request.resource.data;
+      let e = resource.data;
+      return isValidId(playerId)
+        && isOwner(playerId)
+        && isValidPlayerProfile(d)
+        && d.uid == e.uid
+        && d.createdAt == e.createdAt
+        && d.updatedAt == request.time
+        // Paid entitlements and verifiedPurchaseTokens cannot be modified by clients
+        && !d.diff(e).affectedKeys().hasAny(['uid', 'createdAt', 'entitlements', 'verifiedPurchaseTokens']);
+    }
+
+    function isValidFeedback(data) {
+      return data.keys().hasAll(['uid', 'category', 'levelsCompleted', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'category', 'rating', 'message', 'levelsCompleted', 'createdAt'])
+        && data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128
+        && (data.category == 'rating' || data.category == 'feedback')
+        && (!('rating' in data) || (data.rating is int && data.rating >= 1 && data.rating <= 5))
+        && (!('message' in data) || (data.message is string && data.message.size() <= 1000))
+        && data.levelsCompleted is int && data.levelsCompleted >= 0 && data.levelsCompleted <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFcmToken(data) {
+      return data.keys().hasAll(['uid', 'token', 'platform', 'language', 'masterEnabled', 'categories', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'token', 'platform', 'language', 'masterEnabled', 'categories', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128
+        && data.token is string && data.token.size() >= 10 && data.token.size() <= 512
+        && (data.platform == 'web' || data.platform == 'android')
+        && (data.language == 'en' || data.language == 'ta')
+        && data.masterEnabled is bool
+        && isValidNotificationCategories(data.categories)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDeliveryStats(s) {
+      return s is map
+        && s.size() == 4
+        && s.keys().hasAll(['targeted', 'sent', 'failed', 'opened'])
+        && s.targeted is int && s.targeted >= 0
+        && s.sent is int && s.sent >= 0
+        && s.failed is int && s.failed >= 0
+        && s.opened is int && s.opened >= 0;
+    }
+
+    function isValidCampaign(data) {
+      return data.keys().hasAll([
+          'titleEn', 'bodyEn', 'category', 'targetAudience', 'languageTarget',
+          'status', 'dedupeKey', 'createdByUid', 'deliveryStats', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'titleEn', 'titleTa', 'bodyEn', 'bodyTa', 'imageUrl', 'destinationUrl',
+          'category', 'targetAudience', 'languageTarget', 'status', 'dedupeKey',
+          'scheduledAt', 'sentAt', 'createdByUid', 'deliveryStats', 'createdAt', 'updatedAt'
+        ])
+        && data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 120
+        && (!('titleTa' in data) || (data.titleTa is string && data.titleTa.size() <= 120))
+        && data.bodyEn is string && data.bodyEn.size() >= 1 && data.bodyEn.size() <= 500
+        && (!('bodyTa' in data) || (data.bodyTa is string && data.bodyTa.size() <= 500))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500))
+        && (!('destinationUrl' in data) || (data.destinationUrl is string && data.destinationUrl.size() <= 500))
+        && data.category in ['game_updates', 'new_games', 'new_apps', 'new_websites', 'offers', 'announcements']
+        && data.targetAudience is string && data.targetAudience.size() >= 1 && data.targetAudience.size() <= 40
+        && (data.languageTarget == 'all' || data.languageTarget == 'en' || data.languageTarget == 'ta')
+        && (data.status == 'draft' || data.status == 'scheduled' || data.status == 'sent')
+        && data.dedupeKey is string && data.dedupeKey.size() >= 1 && data.dedupeKey.size() <= 120
+        && (!('scheduledAt' in data) || data.scheduledAt == null || (data.scheduledAt is int && data.scheduledAt >= 0))
+        && (!('sentAt' in data) || data.sentAt == null || (data.sentAt is int && data.sentAt >= 0))
+        && data.createdByUid is string && data.createdByUid == request.auth.uid && data.createdByUid.size() <= 128
+        && isValidDeliveryStats(data.deliveryStats)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /players/{playerId} {
+      allow get: if isValidId(playerId) && isOwner(playerId);
+      allow list: if false;
+      allow create: if isValidPlayerCreate(playerId);
+      allow update: if isValidPlayerUpdate(playerId);
+      allow delete: if false;
+    }
+
+    match /feedback/{feedbackId} {
+      allow get: if isValidId(feedbackId) && isSignedIn() && existing().uid == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create: if isValidId(feedbackId)
+        && isSignedIn()
+        && isValidFeedback(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /fcmTokens/{tokenId} {
+      allow get: if isValidId(tokenId) && isSignedIn() && existing().uid == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create: if isValidId(tokenId)
+        && isSignedIn()
+        && isValidFcmToken(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(tokenId)
+        && isSignedIn()
+        && existing().uid == request.auth.uid
+        && isValidFcmToken(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'token', 'platform', 'language', 'masterEnabled', 'categories', 'updatedAt'
+        ]);
+      allow delete: if isValidId(tokenId) && isSignedIn() && existing().uid == request.auth.uid;
+    }
+
+    match /notifications/{campaignId} {
+      allow get: if isValidId(campaignId) && isSignedIn() && (existing().status == 'sent' || isAdmin());
+      allow list: if isSignedIn() && (resource.data.status == 'sent' || isAdmin());
+      allow create: if isValidId(campaignId)
+        && isAdmin()
+        && isValidCampaign(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(campaignId)
+        && isAdmin()
+        && isValidCampaign(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(campaignId) && isAdmin();
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isOwner(adminId);
+      allow list, write: if false;
+    }
+  }
+}
