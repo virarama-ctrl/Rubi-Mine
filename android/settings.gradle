@@ -1,0 +1,35 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.PREFER_PROJECT)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "RubiMineAndroid"
+include ':app'
+
+def cordovaPluginsDir = new File(rootDir, 'capacitor-cordova-android-plugins')
+if (cordovaPluginsDir.exists()) {
+    include ':capacitor-cordova-android-plugins'
+    project(':capacitor-cordova-android-plugins').projectDir = cordovaPluginsDir
+}
+
+def capSettings = new File(rootDir, 'capacitor.settings.gradle')
+if (capSettings.exists()) {
+    apply from: 'capacitor.settings.gradle'
+} else {
+    def capAndroidDir = new File(rootDir, '../node_modules/@capacitor/android/capacitor')
+    if (capAndroidDir.exists()) {
+        include ':capacitor-android'
+        project(':capacitor-android').projectDir = capAndroidDir
+    }
+}

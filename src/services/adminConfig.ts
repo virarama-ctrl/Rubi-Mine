@@ -20,6 +20,7 @@ export interface RemoteGameConfig {
     extraMoves: number;
   };
   adUnits: {
+    rewardedInterstitialUnitId: string;
     rewardedUnitId: string;
     interstitialUnitId: string;
     bannerUnitId: string;
@@ -40,6 +41,7 @@ export const DEFAULT_GAME_CONFIG: RemoteGameConfig = {
   },
   boosterPrices: { ...ECONOMY_CONFIG.BOOSTER_PRICES },
   adUnits: {
+    rewardedInterstitialUnitId: DEFAULT_ADMOB_TEST_CONFIG.rewardedInterstitialUnitId,
     rewardedUnitId: DEFAULT_ADMOB_TEST_CONFIG.rewardedUnitId,
     interstitialUnitId: DEFAULT_ADMOB_TEST_CONFIG.interstitialUnitId,
     bannerUnitId: DEFAULT_ADMOB_TEST_CONFIG.bannerUnitId,

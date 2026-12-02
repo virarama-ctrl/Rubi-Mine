@@ -388,6 +388,13 @@ export default function App() {
     };
   }, [isAuthenticatedReady, isAdminRoute, openDestinationTarget, pushValidationPopup]);
 
+  // Initialize native Google Mobile Ads SDK & preload Rewarded Interstitial once authenticated
+  useEffect(() => {
+    if (!isAuthenticatedReady || isAdminRoute) return;
+    if (!adService.isNativeAdMobAvailable()) return;
+    void adService.initializeAdMob();
+  }, [isAuthenticatedReady, isAdminRoute]);
+
   const scheduleCloudSync = useCallback(
     (nextSave: PlayerSaveData) => {
       if (!authUser || profileLoadedUid !== authUser.uid) return;
@@ -775,9 +782,14 @@ export default function App() {
     if (!activeAd) return;
     setAdErrorMessage(null);
 
-    const outcome = await adService.requestRewardedAd(activeAd.track, (state) => {
-      setAdLifecycleState(state);
-    });
+    // Prefer dedicated Rewarded Interstitial Ad format when supported by the native Android bridge
+    const outcome = adService.isRewardedInterstitialSupported()
+      ? await adService.requestRewardedInterstitialAd(activeAd.track, (state) => {
+          setAdLifecycleState(state);
+        })
+      : await adService.requestRewardedAd(activeAd.track, (state) => {
+          setAdLifecycleState(state);
+        });
 
     if (outcome.earnedReward && outcome.rewardTxId) {
       const grant = applyVerifiedRewardedAdCompletion(
@@ -1165,6 +1177,9 @@ export default function App() {
       });
 
       setLevelsSinceInterstitial((c) => c + 1);
+      if (adService.isRewardedInterstitialSupported() && adService.isOnline()) {
+        void adService.preloadRewardedInterstitial();
+      }
     },
     [activeLevel, todayKey, updateSave, weekKey]
   );
@@ -1183,8 +1198,47 @@ export default function App() {
         setShowFeedbackModal(true);
       }
 
-      if (adService.canShowInterstitial(levelsSinceInterstitial, save.entitlements.adFree)) {
-        await adService.requestInterstitialAd(save.entitlements.adFree);
+      // Post-level transition only (never mid-puzzle) and strictly suppressed for Ad-Free users
+      if (
+        adService.canShowRewardedInterstitialTransition(
+          levelsSinceInterstitial,
+          save.entitlements.adFree,
+          false
+        )
+      ) {
+        const transitionAd = await adService.requestTransitionRewardedInterstitial(
+          save.entitlements.adFree,
+          false
+        );
+        if (transitionAd.shown) {
+          setLevelsSinceInterstitial(0);
+        }
+        if (
+          transitionAd.earnedReward &&
+          transitionAd.rewardTxId &&
+          getRemainingDailyAds(saveRef.current, todayKey) > 0
+        ) {
+          const grant = applyVerifiedRewardedAdCompletion(
+            saveRef.current,
+            'coins',
+            todayKey,
+            transitionAd.rewardTxId
+          );
+          if (grant.ok) {
+            commitSave(grant.save);
+            soundEngine.playRewardCollect();
+            analytics.track('rewarded_ad_completed', {
+              track: 'coins',
+              coins: grant.grantedCoins,
+              hints: grant.grantedHints,
+              keys: grant.grantedKeys,
+            });
+          }
+        }
+      } else if (
+        adService.canShowInterstitial(levelsSinceInterstitial, save.entitlements.adFree, false)
+      ) {
+        await adService.requestInterstitialAd(save.entitlements.adFree, false);
         setLevelsSinceInterstitial(0);
       }
 

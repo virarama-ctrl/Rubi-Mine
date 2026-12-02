@@ -1,0 +1,99 @@
+apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+
+android {
+    namespace "com.rubitechpark.rubimine"
+    compileSdk rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        // Preserves existing RUBI MINE Google Play package identity.
+        // Do NOT change applicationId for existing Play Store apps.
+        applicationId "com.rubitechpark.rubimine"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode ((project.findProperty("RUBI_VERSION_CODE") ?: System.getenv("RUBI_VERSION_CODE") ?: "1").toString().toInteger())
+        versionName ((project.findProperty("RUBI_VERSION_NAME") ?: System.getenv("RUBI_VERSION_NAME") ?: "1.0.0").toString())
+
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        release {
+            // Configure via local ~/.gradle/gradle.properties or CI environment variables.
+            // MUST use your existing Google Play App Signing upload keystore to update an existing app.
+            def storeFilePath = project.findProperty("RUBI_UPLOAD_STORE_FILE") ?: System.getenv("RUBI_UPLOAD_STORE_FILE")
+            if (storeFilePath) {
+                storeFile file(storeFilePath)
+                storePassword project.findProperty("RUBI_UPLOAD_STORE_PASSWORD") ?: System.getenv("RUBI_UPLOAD_STORE_PASSWORD")
+                keyAlias project.findProperty("RUBI_UPLOAD_KEY_ALIAS") ?: System.getenv("RUBI_UPLOAD_KEY_ALIAS")
+                keyPassword project.findProperty("RUBI_UPLOAD_KEY_PASSWORD") ?: System.getenv("RUBI_UPLOAD_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            // Official Google AdMob Test IDs — ALWAYS used in debug/development builds.
+            manifestPlaceholders = [
+                admobAppId: "ca-app-pub-3940256099942544~3347511713"
+            ]
+            buildConfigField "boolean", "ADMOB_USE_TEST_IDS", "true"
+            buildConfigField "String", "ADMOB_APP_ID", "\"ca-app-pub-3940256099942544~3347511713\""
+            buildConfigField "String", "ADMOB_REWARDED_INTERSTITIAL_UNIT_ID", "\"ca-app-pub-3940256099942544/5354046379\""
+        }
+
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            }
+
+            // Production RUBI MINE Google AdMob IDs — used ONLY in release builds.
+            manifestPlaceholders = [
+                admobAppId: "ca-app-pub-4456377501557773~9246734275"
+            ]
+            buildConfigField "boolean", "ADMOB_USE_TEST_IDS", "false"
+            buildConfigField "String", "ADMOB_APP_ID", "\"ca-app-pub-4456377501557773~9246734275\""
+            buildConfigField "String", "ADMOB_REWARDED_INTERSTITIAL_UNIT_ID", "\"ca-app-pub-4456377501557773/3423561954\""
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+
+    kotlinOptions {
+        jvmTarget = '21'
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.core:core-ktx:1.15.0'
+
+    // Google Mobile Ads SDK (includes dedicated RewardedInterstitialAd API)
+    implementation 'com.google.android.gms:play-services-ads:23.6.0'
+    // Google User Messaging Platform (UMP) SDK for EEA/UK consent readiness
+    implementation 'com.google.android.ump:user-messaging-platform:3.1.0'
+
+    if (findProject(':capacitor-android') != null) {
+        implementation project(':capacitor-android')
+    }
+    if (findProject(':capacitor-cordova-android-plugins') != null) {
+        implementation project(':capacitor-cordova-android-plugins')
+    }
+}
+
+if (file('capacitor.build.gradle').exists()) {
+    apply from: 'capacitor.build.gradle'
+}
+
+if (file('google-services.json').exists()) {
+    apply plugin: 'com.google.gms.google-services'
+}
