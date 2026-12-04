@@ -2,15 +2,17 @@ apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
 
 android {
-    namespace "com.rubimine"
+    namespace "com.rubitechpark.rubimine"
     compileSdk rootProject.ext.compileSdkVersion
 
     defaultConfig {
-        applicationId "com.rubimine"
+        // Preserves existing RUBI MINE Google Play package identity.
+        // Do NOT change applicationId for existing Play Store apps.
+        applicationId "com.rubitechpark.rubimine"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode ((project.findProperty("RUBI_VERSION_CODE") ?: System.getenv("RUBI_VERSION_CODE") ?: "1").toString().toInteger())
-        versionName ((project.findProperty("RUBI_VERSION_NAME") ?: System.getenv("RUBI_VERSION_NAME") ?: "1.0.0").toString())
+        versionCode ((project.findProperty("RUBI_VERSION_CODE") ?: System.getenv("RUBI_VERSION_CODE") ?: "3").toString().toInteger())
+        versionName ((project.findProperty("RUBI_VERSION_NAME") ?: System.getenv("RUBI_VERSION_NAME") ?: "1.0.2").toString())
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -106,8 +108,8 @@ if (file('capacitor.build.gradle').exists()) {
 }
 
 def googleServicesFile = file('google-services.json')
-if (googleServicesFile.exists() && googleServicesFile.text.contains('"package_name": "com.rubimine"')) {
+if (googleServicesFile.exists() && googleServicesFile.text.contains('"package_name": "com.rubitechpark.rubimine"')) {
     apply plugin: 'com.google.gms.google-services'
 } else if (googleServicesFile.exists()) {
-    logger.lifecycle("Skipping com.google.gms.google-services plugin: android/app/google-services.json does not yet contain package 'com.rubimine'. Register com.rubimine in Firebase Console and replace android/app/google-services.json.")
+    logger.lifecycle("Skipping com.google.gms.google-services plugin: android/app/google-services.json does not contain package 'com.rubitechpark.rubimine'.")
 }

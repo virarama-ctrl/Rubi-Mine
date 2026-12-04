@@ -4,14 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       version_code:
-        description: 'Android versionCode (must be higher than any version uploaded to Google Play)'
+        description: 'Android versionCode (must be higher than any version uploaded to Google Play; v2 was rejected for API 35)'
         required: true
-        default: '2'
+        default: '3'
         type: string
       version_name:
-        description: 'Android versionName (e.g., 1.0.1)'
+        description: 'Android versionName (e.g., 1.0.2)'
         required: true
-        default: '1.0.1'
+        default: '1.0.2'
         type: string
 
 permissions:
@@ -55,22 +55,24 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Set up Android SDK (API 35)
+      - name: Set up Android SDK (API 36)
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
+          packages: 'platforms;android-36 build-tools;36.0.0 platform-tools'
 
       - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
 
-      - name: Verify Package ID & Production Release AdMob IDs
+      - name: Verify API 36, Package ID & Production Release AdMob IDs
         run: |
-          grep -q 'applicationId "com.rubimine"' android/app/build.gradle
+          grep -q 'compileSdkVersion = 36' android/build.gradle
+          grep -q 'targetSdkVersion = 36' android/build.gradle
+          grep -q 'applicationId "com.rubitechpark.rubimine"' android/app/build.gradle
           grep -q 'ca-app-pub-4456377501557773~9246734275' android/app/build.gradle
           grep -q 'ca-app-pub-4456377501557773/3423561954' android/app/build.gradle
-          echo "Verified package ID com.rubimine and production AdMob release IDs."
+          echo "Verified API 36, package ID com.rubitechpark.rubimine, and production AdMob release IDs."
 
       - name: Install Node dependencies
         run: |
@@ -88,15 +90,17 @@ jobs:
       - name: Sync Capacitor Android project
         run: npx cap sync android
 
-      - name: Decode Firebase google-services.json secret (if configured)
+      - name: Verify Firebase google-services.json (with optional secret override)
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n ' | base64 --decode > android/app/google-services.json
             echo "Decoded android/app/google-services.json from repository secret."
+          elif [ -f android/app/google-services.json ]; then
+            echo "Using repository android/app/google-services.json."
           else
-            echo "No GOOGLE_SERVICES_JSON_BASE64 secret configured; continuing without native google-services plugin."
+            echo "WARNING: android/app/google-services.json not found; continuing without native google-services plugin."
           fi
 
       - name: Decode upload keystore to temporary runner path
@@ -120,21 +124,28 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/rubi-upload-keystore.jks"
 
-      - name: Verify Signed Release AAB artifact exists
+      - name: Verify Signed Release AAB & optional R8 mapping.txt
         run: |
           AAB_PATH="android/app/build/outputs/bundle/release/app-release.aab"
+          MAPPING_PATH="android/app/build/outputs/mapping/release/mapping.txt"
           if [ ! -f "$AAB_PATH" ]; then
             echo "ERROR: Signed Release AAB not found at $AAB_PATH"
             exit 1
           fi
           mkdir -p build-artifacts
           cp "$AAB_PATH" "build-artifacts/RUBI-MINE-v${{ inputs.version_name }}-code${{ inputs.version_code }}-signed.aab"
-          ls -lh build-artifacts/*.aab
+          if [ -f "$MAPPING_PATH" ]; then
+            cp "$MAPPING_PATH" "build-artifacts/mapping-v${{ inputs.version_name }}-code${{ inputs.version_code }}.txt"
+            echo "Included R8 mapping.txt in build-artifacts."
+          else
+            echo "R8 minification is disabled (minifyEnabled false); no mapping.txt generated."
+          fi
+          ls -lh build-artifacts/
 
       - name: Upload downloadable Signed Release AAB artifact (manual Play Console upload)
         uses: actions/upload-artifact@v4
         with:
           name: RUBI-MINE-signed-release-aab
-          path: build-artifacts/*.aab
+          path: build-artifacts/*
           retention-days: 14
           if-no-files-found: error

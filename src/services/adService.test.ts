@@ -365,14 +365,14 @@ test('Native Android Gradle, Manifest, and Kotlin wrapper preserve package ID, s
   const managerKt = fs.readFileSync(
     path.join(
       root,
-      'android/app/src/main/java/com/rubimine/admob/RubiRewardedInterstitialManager.kt'
+      'android/app/src/main/java/com/rubitechpark/rubimine/admob/RubiRewardedInterstitialManager.kt'
     ),
     'utf8'
   );
   const bridgeKt = fs.readFileSync(
     path.join(
       root,
-      'android/app/src/main/java/com/rubimine/admob/RubiAdMobWebBridge.kt'
+      'android/app/src/main/java/com/rubitechpark/rubimine/admob/RubiAdMobWebBridge.kt'
     ),
     'utf8'
   );
@@ -380,12 +380,26 @@ test('Native Android Gradle, Manifest, and Kotlin wrapper preserve package ID, s
     path.join(root, 'android/app/src/main/res/values/strings.xml'),
     'utf8'
   );
+  const rootBuildGradle = fs.readFileSync(path.join(root, 'android/build.gradle'), 'utf8');
+  const gradleWrapper = fs.readFileSync(
+    path.join(root, 'android/gradle/wrapper/gradle-wrapper.properties'),
+    'utf8'
+  );
+  const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+
+  // Google Play API 36 (Android 16) toolchain compatibility
+  assert.match(rootBuildGradle, /compileSdkVersion = 36/);
+  assert.match(rootBuildGradle, /targetSdkVersion = 36/);
+  assert.match(rootBuildGradle, /com\.android\.tools\.build:gradle:8\.9\.1/);
+  assert.match(rootBuildGradle, /kotlinVersion = '2\.0\.21'/);
+  assert.match(gradleWrapper, /gradle-8\.11\.1-all\.zip/);
 
   // Package ID and app display name preserved consistently
-  assert.match(buildGradle, /namespace "com\.rubimine"/);
-  assert.match(buildGradle, /applicationId "com\.rubimine"/);
+  assert.match(buildGradle, /namespace "com\.rubitechpark\.rubimine"/);
+  assert.match(buildGradle, /applicationId "com\.rubitechpark\.rubimine"/);
   assert.match(stringsXml, /<string name="app_name">RUBI MINE<\/string>/);
-  assert.match(stringsXml, /<string name="package_name">com\.rubimine<\/string>/);
+  assert.match(stringsXml, /<string name="package_name">com\.rubitechpark\.rubimine<\/string>/);
+  assert.match(indexHtml, /viewport-fit=cover/);
 
   // Google Mobile Ads SDK integrated
   assert.match(buildGradle, /com\.google\.android\.gms:play-services-ads:/);
@@ -398,9 +412,10 @@ test('Native Android Gradle, Manifest, and Kotlin wrapper preserve package ID, s
   assert.match(buildGradle, /ca-app-pub-4456377501557773~9246734275/);
   assert.match(buildGradle, /ca-app-pub-4456377501557773\/3423561954/);
 
-  // Manifest injects buildType placeholder for APPLICATION_ID
+  // Manifest injects buildType placeholder for APPLICATION_ID and supports Android 16 config changes
   assert.match(manifest, /com\.google\.android\.gms\.ads\.APPLICATION_ID/);
   assert.match(manifest, /\$\{admobAppId\}/);
+  assert.match(manifest, /density/);
 
   // Dedicated RewardedInterstitialAd SDK API used (never conflated with InterstitialAd)
   assert.match(
@@ -417,7 +432,7 @@ test('Native Android Gradle, Manifest, and Kotlin wrapper preserve package ID, s
   assert.match(bridgeKt, /preloadRewardedInterstitialAd/);
 });
 
-test('GitHub Actions cloud Android workflows enforce JDK 21, Android SDK 35, Gradle 8.11.1, debug Test IDs, and secret-safe AAB builds', () => {
+test('GitHub Actions cloud Android workflows enforce JDK 21, Android SDK 36, Gradle 8.11.1, debug Test IDs, and secret-safe AAB builds', () => {
   const root = process.cwd();
   const debugWorkflow = fs.readFileSync(
     path.join(root, '.github/workflows/android-debug-apk.yml'),
@@ -432,12 +447,15 @@ test('GitHub Actions cloud Android workflows enforce JDK 21, Android SDK 35, Gra
   assert.doesNotMatch(debugWorkflow, /if:\s*.*secrets\./);
   assert.doesNotMatch(releaseWorkflow, /if:\s*.*secrets\./);
 
-  // Required Android cloud toolchain versions
+  // Required Android cloud toolchain versions (API 36)
   for (const wf of [debugWorkflow, releaseWorkflow]) {
     assert.match(wf, /java-version:\s*'21'/);
-    assert.match(wf, /platforms;android-35/);
+    assert.match(wf, /platforms;android-36/);
+    assert.match(wf, /build-tools;36\.0\.0/);
     assert.match(wf, /gradle-version:\s*'8\.11\.1'/);
-    assert.match(wf, /com\.rubimine/);
+    assert.match(wf, /com\.rubitechpark\.rubimine/);
+    assert.match(wf, /compileSdkVersion = 36/);
+    assert.match(wf, /targetSdkVersion = 36/);
     // Never auto-upload to Google Play
     assert.doesNotMatch(wf, /upload-google-play|play-publisher/i);
   }
@@ -449,12 +467,14 @@ test('GitHub Actions cloud Android workflows enforce JDK 21, Android SDK 35, Gra
   assert.doesNotMatch(debugWorkflow, /ca-app-pub-4456377501557773/);
   assert.match(debugWorkflow, /gradle :app:assembleDebug/);
 
-  // Release workflow reads signing credentials exclusively from GitHub Secrets
+  // Release workflow reads signing credentials exclusively from GitHub Secrets, defaults to versionCode 3, and packages mapping.txt when present
+  assert.match(releaseWorkflow, /default:\s*'3'/);
   assert.match(releaseWorkflow, /secrets\.RUBI_UPLOAD_KEYSTORE_BASE64/);
   assert.match(releaseWorkflow, /secrets\.RUBI_UPLOAD_STORE_PASSWORD/);
   assert.match(releaseWorkflow, /secrets\.RUBI_UPLOAD_KEY_ALIAS/);
   assert.match(releaseWorkflow, /secrets\.RUBI_UPLOAD_KEY_PASSWORD/);
   assert.match(releaseWorkflow, /gradle :app:bundleRelease/);
+  assert.match(releaseWorkflow, /mapping\/release\/mapping\.txt/);
 
   // Launcher icons exist for APK packaging
   assert.equal(
@@ -462,7 +482,7 @@ test('GitHub Actions cloud Android workflows enforce JDK 21, Android SDK 35, Gra
     true
   );
 
-  // Firebase Android google-services.json matches web project & Google Services Gradle plugin guards package com.rubimine
+  // Firebase Android google-services.json matches web project & package com.rubitechpark.rubimine
   const googleServicesPath = path.join(root, 'android/app/google-services.json');
   assert.equal(fs.existsSync(googleServicesPath), true);
   const googleServices = JSON.parse(fs.readFileSync(googleServicesPath, 'utf8'));
@@ -471,12 +491,16 @@ test('GitHub Actions cloud Android workflows enforce JDK 21, Android SDK 35, Gra
   );
   assert.equal(googleServices.project_info.project_id, webFirebaseConfig.projectId);
   assert.equal(googleServices.project_info.project_number, webFirebaseConfig.messagingSenderId);
+  assert.equal(
+    googleServices.client[0].client_info.android_client_info.package_name,
+    'com.rubitechpark.rubimine'
+  );
   const rootGradle = fs.readFileSync(path.join(root, 'android/build.gradle'), 'utf8');
   const appGradle = fs.readFileSync(path.join(root, 'android/app/build.gradle'), 'utf8');
   const gitignore = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
   assert.match(rootGradle, /com\.google\.gms:google-services:/);
   assert.match(appGradle, /apply plugin: 'com\.google\.gms\.google-services'/);
-  assert.match(appGradle, /"package_name": "com\.rubimine"/);
+  assert.match(appGradle, /"package_name": "com\.rubitechpark\.rubimine"/);
 
   // Stable Debug Signing configuration & keystore protection (while keeping release signing intact)
   assert.match(appGradle, /RUBI_DEBUG_STORE_FILE/);
@@ -491,10 +515,10 @@ test('GitHub Actions cloud Android workflows enforce JDK 21, Android SDK 35, Gra
   assert.match(debugWorkflow, /rm -f "\$RUNNER_TEMP\/rubi-debug-keystore\.jks"/);
 });
 
-test('Native Android Google Sign-In configures MainActivity forwarding, firebase credential exchange, and matching OAuth clients', () => {
+test('Native Android Google Sign-In and Android 16 edge-to-edge are configured in MainActivity with matching OAuth clients', () => {
   const root = process.cwd();
   const mainActivity = fs.readFileSync(
-    path.join(root, 'android/app/src/main/java/com/rubimine/MainActivity.kt'),
+    path.join(root, 'android/app/src/main/java/com/rubitechpark/rubimine/MainActivity.kt'),
     'utf8'
   );
   const firebaseTs = fs.readFileSync(path.join(root, 'src/services/firebase.ts'), 'utf8');
@@ -505,8 +529,11 @@ test('Native Android Google Sign-In configures MainActivity forwarding, firebase
     fs.readFileSync(path.join(root, 'firebase-applet-config.json'), 'utf8')
   );
 
-  // MainActivity package and SocialLogin Google authorization forwarding
-  assert.match(mainActivity, /^package com\.rubimine/m);
+  // MainActivity package, Android 16 edge-to-edge WindowInsetsCompat, and SocialLogin Google authorization forwarding
+  assert.match(mainActivity, /^package com\.rubitechpark\.rubimine/m);
+  assert.match(mainActivity, /WindowInsetsCompat\.Type\.systemBars\(\)/);
+  assert.match(mainActivity, /WindowInsetsCompat\.Type\.displayCutout\(\)/);
+  assert.match(mainActivity, /ViewCompat\.setOnApplyWindowInsetsListener/);
   assert.match(mainActivity, /ModifiedMainActivityForSocialLoginPlugin/);
   assert.match(mainActivity, /fun IHaveModifiedTheMainActivityForTheUseWithSocialLoginPlugin\(/);
   assert.match(mainActivity, /override fun onActivityResult\(/);
@@ -523,15 +550,22 @@ test('Native Android Google Sign-In configures MainActivity forwarding, firebase
   assert.match(firebaseTs, /GoogleAuthProvider\.credential\(result\.idToken\)/);
   assert.match(firebaseTs, /signInWithCredential\(auth,\s*credential\)/);
 
-  // google-services.json Web OAuth client (type 3) matches firebase-applet-config.json oAuthClientId
+  // google-services.json contains both Android OAuth client (type 1) for com.rubitechpark.rubimine and Web OAuth client (type 3) matching web config
   const oauthClients: Array<{
     client_id: string;
     client_type: number;
     android_info?: { package_name?: string; certificate_hash?: string };
   }> = googleServices.client[0].oauth_client || [];
+  const androidClient = oauthClients.find(
+    (c) =>
+      c.client_type === 1 &&
+      c.android_info?.package_name === 'com.rubitechpark.rubimine' &&
+      Boolean(c.android_info?.certificate_hash)
+  );
   const webClient = oauthClients.find(
     (c) => c.client_type === 3 && c.client_id === webFirebaseConfig.oAuthClientId
   );
+  assert.ok(androidClient, 'Android OAuth client (client_type 1) with SHA-1 must exist');
   assert.ok(
     webClient,
     'Web OAuth client (client_type 3) must match firebase-applet-config.json oAuthClientId'

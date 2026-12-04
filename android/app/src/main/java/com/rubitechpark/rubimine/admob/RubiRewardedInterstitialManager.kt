@@ -1,4 +1,4 @@
-package com.rubimine.admob
+package com.rubitechpark.rubimine.admob
 
 import android.app.Activity
 import android.util.Log
@@ -9,7 +9,7 @@ import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.MobileAds
 import com.google.android.gms.ads.rewardedinterstitial.RewardedInterstitialAd
 import com.google.android.gms.ads.rewardedinterstitial.RewardedInterstitialAdLoadCallback
-import com.rubimine.BuildConfig
+import com.rubitechpark.rubimine.BuildConfig
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean

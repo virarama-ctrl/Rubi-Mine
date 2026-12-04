@@ -1,15 +1,20 @@
-package com.rubimine
+package com.rubitechpark.rubimine
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.Bundle
 import android.util.Log
+import android.view.View
 import android.webkit.WebView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import com.getcapacitor.BridgeActivity
 import com.getcapacitor.BridgeWebViewClient
 import com.getcapacitor.PluginHandle
-import com.rubimine.admob.RubiAdMobWebBridge
-import com.rubimine.admob.RubiRewardedInterstitialManager
+import com.rubitechpark.rubimine.admob.RubiAdMobWebBridge
+import com.rubitechpark.rubimine.admob.RubiRewardedInterstitialManager
 import ee.forgr.capacitor.social.login.GoogleProvider
 import ee.forgr.capacitor.social.login.ModifiedMainActivityForSocialLoginPlugin
 import ee.forgr.capacitor.social.login.SocialLoginPlugin
@@ -17,6 +22,9 @@ import ee.forgr.capacitor.social.login.SocialLoginPlugin
 /**
  * RUBI MINE Android entry Activity (Capacitor WebView wrapper).
  *
+ * - Configures Android 16 (API 36) edge-to-edge WindowInsetsCompat padding and dark
+ *   system bar appearance so WebView headers, puzzle boards, and bottom actions never
+ *   overlap the status bar, camera cutout, gesture navigation bar, or soft keyboard.
  * - Initializes the native Google Mobile Ads SDK Rewarded Interstitial manager and
  *   attaches `window.RubiAndroidAdMob` to the WebView.
  * - Implements `ModifiedMainActivityForSocialLoginPlugin` and forwards Google OAuth
@@ -30,6 +38,8 @@ class MainActivity : BridgeActivity(), ModifiedMainActivityForSocialLoginPlugin 
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        configureAndroid16EdgeToEdge()
 
         val currentBridge = this.bridge ?: return
         val webView = currentBridge.webView ?: return
@@ -59,6 +69,41 @@ class MainActivity : BridgeActivity(), ModifiedMainActivityForSocialLoginPlugin 
         jsBridge.injectBridgeScript()
         manager.initialize {
             // Non-blocking startup initialization & initial Rewarded Interstitial preload
+        }
+    }
+
+    /**
+     * Android 16 (API 36) enforces edge-to-edge rendering with no opt-out.
+     * Applies safe WindowInsetsCompat padding (system bars, display cutouts, and IME)
+     * to the root content container while keeping RUBI MINE's obsidian dark backdrop
+     * behind transparent system bars.
+     */
+    private fun configureAndroid16EdgeToEdge() {
+        val obsidianColor = Color.parseColor("#090A12")
+        window.decorView.setBackgroundColor(obsidianColor)
+
+        val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+        insetsController.isAppearanceLightStatusBars = false
+        insetsController.isAppearanceLightNavigationBars = false
+
+        val contentView: View? = findViewById(android.R.id.content)
+        if (contentView != null) {
+            contentView.setBackgroundColor(obsidianColor)
+            ViewCompat.setOnApplyWindowInsetsListener(contentView) { view, windowInsets ->
+                val safeInsets = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or
+                        WindowInsetsCompat.Type.displayCutout() or
+                        WindowInsetsCompat.Type.ime()
+                )
+                view.setPadding(
+                    safeInsets.left,
+                    safeInsets.top,
+                    safeInsets.right,
+                    safeInsets.bottom
+                )
+                WindowInsetsCompat.CONSUMED
+            }
+            ViewCompat.requestApplyInsets(contentView)
         }
     }
 

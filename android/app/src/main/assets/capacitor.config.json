@@ -1,5 +1,5 @@
 {
-	"appId": "com.rubimine",
+	"appId": "com.rubitechpark.rubimine",
 	"appName": "RUBI MINE",
 	"webDir": "dist",
 	"bundledWebRuntime": false,
