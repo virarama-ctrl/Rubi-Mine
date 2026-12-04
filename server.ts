@@ -283,18 +283,18 @@ async function startServer() {
   // Server-side Google Play Billing receipt/token verification endpoint
   // Strictly refuses approval until Google Play Developer API credentials are configured.
   const ALLOWED_PLAY_SKUS = new Set([
-    'com.rubitechpark.rubimine.coins_small',
-    'com.rubitechpark.rubimine.coins_medium',
-    'com.rubitechpark.rubimine.coins_large',
-    'com.rubitechpark.rubimine.hints_5',
-    'com.rubitechpark.rubimine.hints_15',
-    'com.rubitechpark.rubimine.hints_30',
-    'com.rubitechpark.rubimine.keys_3',
-    'com.rubitechpark.rubimine.keys_10',
-    'com.rubitechpark.rubimine.keys_25',
-    'com.rubitechpark.rubimine.ad_free_permanent',
-    'com.rubitechpark.rubimine.bonus_level_pack',
-    'com.rubitechpark.rubimine.theme_pack_permanent',
+    'com.rubimine.coins_small',
+    'com.rubimine.coins_medium',
+    'com.rubimine.coins_large',
+    'com.rubimine.hints_5',
+    'com.rubimine.hints_15',
+    'com.rubimine.hints_30',
+    'com.rubimine.keys_3',
+    'com.rubimine.keys_10',
+    'com.rubimine.keys_25',
+    'com.rubimine.ad_free_permanent',
+    'com.rubimine.bonus_level_pack',
+    'com.rubimine.theme_pack_permanent',
   ]);
 
   app.post('/api/billing/verify-purchase', async (req, res) => {

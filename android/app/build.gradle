@@ -2,13 +2,12 @@ apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
 
 android {
-    namespace "com.rubitechpark.rubimine"
+    namespace "com.rubimine"
     compileSdk rootProject.ext.compileSdkVersion
 
     defaultConfig {
-        // Preserves existing RUBI MINE Google Play package identity.
-        // Do NOT change applicationId for existing Play Store apps.
-        applicationId "com.rubitechpark.rubimine"
+        // Matches existing RUBI MINE Google Play Console package identity.
+        applicationId "com.rubimine"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode ((project.findProperty("RUBI_VERSION_CODE") ?: System.getenv("RUBI_VERSION_CODE") ?: "3").toString().toInteger())
@@ -108,8 +107,8 @@ if (file('capacitor.build.gradle').exists()) {
 }
 
 def googleServicesFile = file('google-services.json')
-if (googleServicesFile.exists() && googleServicesFile.text.contains('"package_name": "com.rubitechpark.rubimine"')) {
+if (googleServicesFile.exists() && googleServicesFile.text.contains('"package_name": "com.rubimine"')) {
     apply plugin: 'com.google.gms.google-services'
 } else if (googleServicesFile.exists()) {
-    logger.lifecycle("Skipping com.google.gms.google-services plugin: android/app/google-services.json does not contain package 'com.rubitechpark.rubimine'.")
+    logger.lifecycle("Skipping com.google.gms.google-services plugin: android/app/google-services.json does not yet contain package 'com.rubimine'. Register com.rubimine in Firebase Console and replace android/app/google-services.json.")
 }
