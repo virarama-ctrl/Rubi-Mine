@@ -191,7 +191,7 @@ test('Google Play Billing catalog, verified grants, duplicate token guard, and i
 
   const coinPack = applyVerifiedPurchaseGrant(
     save,
-    'com.rubitechpark.rubimine.coins_medium',
+    'com.rubimine.coins_medium',
     'play_tok_1'
   );
   assert.equal(coinPack.ok, true);
@@ -199,7 +199,7 @@ test('Google Play Billing catalog, verified grants, duplicate token guard, and i
 
   const dupPack = applyVerifiedPurchaseGrant(
     coinPack.save,
-    'com.rubitechpark.rubimine.coins_medium',
+    'com.rubimine.coins_medium',
     'play_tok_1'
   );
   assert.equal(dupPack.ok, false);
@@ -207,7 +207,7 @@ test('Google Play Billing catalog, verified grants, duplicate token guard, and i
 
   const adFree = applyVerifiedPurchaseGrant(
     coinPack.save,
-    'com.rubitechpark.rubimine.ad_free_permanent',
+    'com.rubimine.ad_free_permanent',
     'play_tok_2'
   );
   assert.equal(adFree.ok, true);
@@ -225,7 +225,7 @@ test('AdMob and Google Play Billing adapters honestly report unavailable on web 
   assert.equal(webAd.earnedReward, false);
 
   const webBuy = await billingService.purchaseProduct(
-    'com.rubitechpark.rubimine.coins_small',
+    'com.rubimine.coins_small',
     'dummy_token'
   );
   assert.equal(webBuy.state, 'unavailable_web');

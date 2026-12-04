@@ -1,4 +1,4 @@
-package com.rubitechpark.rubimine.admob
+package com.rubimine.admob
 
 import android.app.Activity
 import android.webkit.JavascriptInterface

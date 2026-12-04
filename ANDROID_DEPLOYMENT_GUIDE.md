@@ -2,7 +2,7 @@
 
 **Developer:** RUBI TECH PARK  
 **Tagline:** DIG. MATCH. WIN.  
-**Bundle / Package ID:** `com.rubitechpark.rubimine`  
+**Bundle / Package ID:** `com.rubimine`  
 **Campaign Scope:** 1,000 Campaign Levels (100 Chapters) + 20 Optional Bonus Vault Puzzles  
 **Firebase Project ID:** `possible-coral-nkx2q`  
 **Firestore Named Database ID:** `ai-studio-rubipuzzlequest-fda5e3cc-fd69-43b0-aeeb-0a150264e2a2`
@@ -17,7 +17,7 @@ Therefore, to ship **native Google AdMob Rewarded Interstitial Ads** (and Google
 
 ### Preserving Existing Play Store Package Identity & App Signing
 If RUBI MINE was previously uploaded to Google Play Console (e.g., via a PWABuilder `.aab`):
-1. **Keep the exact same `applicationId`** in `android/app/build.gradle` and `appId` in `capacitor.config.json` (currently `com.rubitechpark.rubimine` — if your existing Play Console listing uses a different package name, update both files to match your existing Play Console package name verbatim).
+1. **Keep the exact same `applicationId`** in `android/app/build.gradle` and `appId` in `capacitor.config.json` (currently `com.rubimine` — if your existing Play Console listing uses a different package name, update both files to match your existing Play Console package name verbatim).
 2. **Keep the exact same Google Play App Signing upload keystore** (`RUBI_UPLOAD_STORE_FILE`, `RUBI_UPLOAD_KEY_ALIAS`, `RUBI_UPLOAD_STORE_PASSWORD`, `RUBI_UPLOAD_KEY_PASSWORD`) so Google Play treats the Capacitor release `.aab` as an in-place update for existing users.
 3. **Bump `versionCode`** in `android/app/build.gradle` to be strictly higher than the highest `versionCode` already uploaded to Play Console.
 
@@ -38,12 +38,12 @@ RUBI MINE implements a **dedicated Rewarded Interstitial Ad** (`com.google.andro
 - **Web Enforcement:** `src/services/adService.ts` strictly defaults to official Google Test IDs unless compiled for production with `VITE_ADMOB_USE_PRODUCTION_IDS=true`.
 
 ### Native Android Files Added
-- `capacitor.config.json` — Capacitor app config (`com.rubitechpark.rubimine`, `webDir: "dist"`).
+- `capacitor.config.json` — Capacitor app config (`com.rubimine`, `webDir: "dist"`).
 - `android/app/build.gradle` — Google Mobile Ads SDK (`play-services-ads:23.6.0`), UMP SDK (`user-messaging-platform:3.1.0`), debug vs. release AdMob manifest placeholders & `BuildConfig` fields.
 - `android/app/src/main/AndroidManifest.xml` — `com.google.android.gms.ads.APPLICATION_ID` meta-data, `AD_ID` & network permissions, portrait lock, FCM channel.
-- `android/app/src/main/java/com/rubitechpark/rubimine/admob/RubiRewardedInterstitialManager.kt` — `MobileAds.initialize`, `RewardedInterstitialAd.load`, background preloading, `FullScreenContentCallback`, and verified `OnUserEarnedRewardListener` reward token minting.
-- `android/app/src/main/java/com/rubitechpark/rubimine/admob/RubiAdMobWebBridge.kt` — `@JavascriptInterface` bridge + injected Promise facade `window.RubiAndroidAdMob` (`isAvailable`, `initialize`, `isRewardedInterstitialReady`, `preloadRewardedInterstitialAd`, `loadRewardedInterstitialAd`, `showRewardedInterstitialAd`).
-- `android/app/src/main/java/com/rubitechpark/rubimine/MainActivity.kt` — Capacitor `BridgeActivity` wiring `RubiRewardedInterstitialManager` and `RubiAdMobWebBridge`.
+- `android/app/src/main/java/com/rubimine/admob/RubiRewardedInterstitialManager.kt` — `MobileAds.initialize`, `RewardedInterstitialAd.load`, background preloading, `FullScreenContentCallback`, and verified `OnUserEarnedRewardListener` reward token minting.
+- `android/app/src/main/java/com/rubimine/admob/RubiAdMobWebBridge.kt` — `@JavascriptInterface` bridge + injected Promise facade `window.RubiAndroidAdMob` (`isAvailable`, `initialize`, `isRewardedInterstitialReady`, `preloadRewardedInterstitialAd`, `loadRewardedInterstitialAd`, `showRewardedInterstitialAd`).
+- `android/app/src/main/java/com/rubimine/MainActivity.kt` — Capacitor `BridgeActivity` wiring `RubiRewardedInterstitialManager` and `RubiAdMobWebBridge`.
 - `android/app/proguard-rules.pro` — Keeps `@JavascriptInterface` methods intact under R8/ProGuard.
 
 ### Gameplay, Economy & Ad-Free Safeguards
@@ -59,7 +59,7 @@ RUBI MINE implements a **dedicated Rewarded Interstitial Ad** (`com.google.andro
 |---|---|---|
 | `VITE_FIREBASE_VAPID_KEY` | Build `.env` | Web Push VAPID public key (Firebase Console → Cloud Messaging) |
 | `FIREBASE_SERVICE_ACCOUNT_JSON` | Server runtime secret (`.env` / Cloud Run) | Firebase Admin SDK for `/api/admin/send-notification`, `/api/rewards/verify-ad`, and `/api/billing/verify-purchase` |
-| `GOOGLE_PLAY_PACKAGE_NAME` | Server runtime secret | Android package ID (`com.rubitechpark.rubimine`) |
+| `GOOGLE_PLAY_PACKAGE_NAME` | Server runtime secret | Android package ID (`com.rubimine`) |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Server runtime secret | Google Play Developer API (Android Publisher v3) service account JSON for real receipt/token verification |
 | `VITE_ADMOB_USE_PRODUCTION_IDS` | Release build `.env` ONLY | Set `"true"` only for signed release builds (keep `"false"` in dev/debug) |
 | `google-services.json` | `android/app/google-services.json` | Native Android Firebase Auth & FCM config |

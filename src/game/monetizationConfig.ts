@@ -87,13 +87,13 @@ export interface BillingProductDefinition {
 
 /**
  * Configurable Google Play Billing product catalog (Phase 6).
- * Product IDs are templates aligned with bundle `com.rubitechpark.rubimine`.
+ * Product IDs are templates aligned with bundle `com.rubimine`.
  * Real prices are fetched dynamically from Google Play Billing `queryProductDetails()` on Android.
  */
 export const PLAY_BILLING_CATALOG: BillingProductDefinition[] = [
   // Consumable: RUBI COINS
   {
-    productId: 'com.rubitechpark.rubimine.coins_small',
+    productId: 'com.rubimine.coins_small',
     skuCategory: 'coins',
     productType: 'inapp_consumable',
     titleEn: 'Small Coin Pack',
@@ -105,7 +105,7 @@ export const PLAY_BILLING_CATALOG: BillingProductDefinition[] = [
     playConsoleConfigured: false,
   },
   {
-    productId: 'com.rubitechpark.rubimine.coins_medium',
+    productId: 'com.rubimine.coins_medium',
     skuCategory: 'coins',
     productType: 'inapp_consumable',
     titleEn: 'Medium Coin Pack',
@@ -117,7 +117,7 @@ export const PLAY_BILLING_CATALOG: BillingProductDefinition[] = [
     playConsoleConfigured: false,
   },
   {
-    productId: 'com.rubitechpark.rubimine.coins_large',
+    productId: 'com.rubimine.coins_large',
     skuCategory: 'coins',
     productType: 'inapp_consumable',
     titleEn: 'Large Coin Pack',
@@ -131,7 +131,7 @@ export const PLAY_BILLING_CATALOG: BillingProductDefinition[] = [
 
   // Consumable: HINT PACKS
   {
-    productId: 'com.rubitechpark.rubimine.hints_5',
+    productId: 'com.rubimine.hints_5',
     skuCategory: 'hints',
     productType: 'inapp_consumable',
     titleEn: '5 Hints Pack',
@@ -143,7 +143,7 @@ export const PLAY_BILLING_CATALOG: BillingProductDefinition[] = [
     playConsoleConfigured: false,
   },
   {
-    productId: 'com.rubitechpark.rubimine.hints_15',
+    productId: 'com.rubimine.hints_15',
     skuCategory: 'hints',
     productType: 'inapp_consumable',
     titleEn: '15 Hints Pack',
@@ -155,7 +155,7 @@ export const PLAY_BILLING_CATALOG: BillingProductDefinition[] = [
     playConsoleConfigured: false,
   },
   {
-    productId: 'com.rubitechpark.rubimine.hints_30',
+    productId: 'com.rubimine.hints_30',
     skuCategory: 'hints',
     productType: 'inapp_consumable',
     titleEn: '30 Hints Pack',
@@ -169,7 +169,7 @@ export const PLAY_BILLING_CATALOG: BillingProductDefinition[] = [
 
   // Consumable: LEVEL KEY PACKS
   {
-    productId: 'com.rubitechpark.rubimine.keys_3',
+    productId: 'com.rubimine.keys_3',
     skuCategory: 'keys',
     productType: 'inapp_consumable',
     titleEn: '3 Level Keys',
@@ -181,7 +181,7 @@ export const PLAY_BILLING_CATALOG: BillingProductDefinition[] = [
     playConsoleConfigured: false,
   },
   {
-    productId: 'com.rubitechpark.rubimine.keys_10',
+    productId: 'com.rubimine.keys_10',
     skuCategory: 'keys',
     productType: 'inapp_consumable',
     titleEn: '10 Level Keys',
@@ -193,7 +193,7 @@ export const PLAY_BILLING_CATALOG: BillingProductDefinition[] = [
     playConsoleConfigured: false,
   },
   {
-    productId: 'com.rubitechpark.rubimine.keys_25',
+    productId: 'com.rubimine.keys_25',
     skuCategory: 'keys',
     productType: 'inapp_consumable',
     titleEn: '25 Level Keys',
@@ -207,7 +207,7 @@ export const PLAY_BILLING_CATALOG: BillingProductDefinition[] = [
 
   // Non-Consumable Permanent Upgrades
   {
-    productId: 'com.rubitechpark.rubimine.ad_free_permanent',
+    productId: 'com.rubimine.ad_free_permanent',
     skuCategory: 'non_consumable',
     productType: 'inapp_non_consumable',
     titleEn: 'Permanent Ad-Free Upgrade',
@@ -221,7 +221,7 @@ export const PLAY_BILLING_CATALOG: BillingProductDefinition[] = [
     playConsoleConfigured: false,
   },
   {
-    productId: 'com.rubitechpark.rubimine.bonus_level_pack',
+    productId: 'com.rubimine.bonus_level_pack',
     skuCategory: 'non_consumable',
     productType: 'inapp_non_consumable',
     titleEn: 'Premium Bonus Level Pack',
@@ -233,7 +233,7 @@ export const PLAY_BILLING_CATALOG: BillingProductDefinition[] = [
     playConsoleConfigured: false,
   },
   {
-    productId: 'com.rubitechpark.rubimine.theme_pack_permanent',
+    productId: 'com.rubimine.theme_pack_permanent',
     skuCategory: 'non_consumable',
     productType: 'inapp_non_consumable',
     titleEn: 'Permanent Special Theme Pack',
@@ -268,7 +268,7 @@ export const SUBSCRIPTION_ARCHITECTURE = {
     'விருப்ப RUBI Pass சந்தா எதிர்கால புதுப்பிப்பில் அறிமுகமாகும். அனைத்து 1,000 நிலைகளையும் எப்போதும் இலவசமாக விளையாடலாம்.',
   plans: [
     {
-      subscriptionId: 'com.rubitechpark.rubimine.rubi_pass',
+      subscriptionId: 'com.rubimine.rubi_pass',
       basePlanId: 'monthly-standard',
       titleEn: 'RUBI Pass (Monthly — Coming Soon)',
       titleTa: 'RUBI பாஸ் (மாதாந்திரம் — விரைவில்)',

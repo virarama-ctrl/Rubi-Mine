@@ -206,7 +206,7 @@ export const AdminNotificationConsole: React.FC<AdminNotificationConsoleProps> =
   if (checking) {
     return (
       <div className="min-h-screen w-full bg-[#090A12] text-slate-200 flex items-center justify-center p-6">
-        Verifying RUBI TECH PARK admin access...
+        Verifying RUBI MINE admin access...
       </div>
     );
   }
@@ -219,7 +219,7 @@ export const AdminNotificationConsole: React.FC<AdminNotificationConsoleProps> =
             <Lock className="w-6 h-6" />
           </div>
           <h1 className="font-display font-bold text-xl text-white">
-            RUBI TECH PARK Admin Console
+            RUBI MINE Admin Console
           </h1>
           <p className="text-sm text-slate-300">
             {!user

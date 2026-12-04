@@ -57,10 +57,10 @@ jobs:
 
       - name: Verify Package ID & Debug Test AdMob IDs
         run: |
-          grep -q 'applicationId "com.rubitechpark.rubimine"' android/app/build.gradle
+          grep -q 'applicationId "com.rubimine"' android/app/build.gradle
           grep -q 'ca-app-pub-3940256099942544~3347511713' android/app/build.gradle
           grep -q 'ca-app-pub-3940256099942544/5354046379' android/app/build.gradle
-          echo "Verified package ID com.rubitechpark.rubimine and official Google Test AdMob IDs for debug."
+          echo "Verified package ID com.rubimine and official Google Test AdMob IDs for debug."
 
       - name: Install Node dependencies
         run: npm ci

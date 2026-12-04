@@ -1,6 +1,6 @@
 {
   "name": "RUBI MINE",
-  "description": "DIG. MATCH. WIN. Crystal mining path puzzle game with 200 levels across 20 chapters by RUBI TECH PARK.",
+  "description": "DIG. MATCH. WIN. Crystal mining path puzzle game with 1,000 levels across 100 chapters by RUBI TECH PARK.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

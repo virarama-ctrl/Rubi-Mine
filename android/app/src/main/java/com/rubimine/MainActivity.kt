@@ -1,4 +1,4 @@
-package com.rubitechpark.rubimine
+package com.rubimine
 
 import android.content.Intent
 import android.graphics.Bitmap
@@ -8,8 +8,8 @@ import android.webkit.WebView
 import com.getcapacitor.BridgeActivity
 import com.getcapacitor.BridgeWebViewClient
 import com.getcapacitor.PluginHandle
-import com.rubitechpark.rubimine.admob.RubiAdMobWebBridge
-import com.rubitechpark.rubimine.admob.RubiRewardedInterstitialManager
+import com.rubimine.admob.RubiAdMobWebBridge
+import com.rubimine.admob.RubiRewardedInterstitialManager
 import ee.forgr.capacitor.social.login.GoogleProvider
 import ee.forgr.capacitor.social.login.ModifiedMainActivityForSocialLoginPlugin
 import ee.forgr.capacitor.social.login.SocialLoginPlugin
