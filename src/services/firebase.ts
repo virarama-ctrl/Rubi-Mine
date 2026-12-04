@@ -8,6 +8,7 @@ import {
   sendPasswordResetEmail,
   setPersistence,
   signInWithEmailAndPassword,
+  signInWithCredential,
   signInWithPopup,
   signOut,
   updateProfile,
@@ -28,6 +29,8 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
+import { Capacitor } from "@capacitor/core";
+import { SocialLogin } from "@capgo/capacitor-social-login";
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
   NotificationCampaign,
@@ -102,8 +105,40 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+let socialLoginInitPromise: Promise<void> | null = null;
+
+async function ensureSocialLoginInitialized(): Promise<void> {
+  if (!socialLoginInitPromise) {
+    socialLoginInitPromise = SocialLogin.initialize({
+      google: {
+        webClientId: firebaseConfig.oAuthClientId,
+      },
+    }).catch((err) => {
+      socialLoginInitPromise = null;
+      throw err;
+    });
+  }
+  await socialLoginInitPromise;
+}
+
 export async function signInWithGoogle(): Promise<User> {
   await ensureAuthPersistence();
+  if (Capacitor.isNativePlatform()) {
+    await ensureSocialLoginInitialized();
+    const response = await SocialLogin.login({
+      provider: "google",
+      options: {
+        scopes: ["email", "profile"],
+      },
+    });
+    const result = response.result as { idToken?: string | null };
+    if (!result?.idToken) {
+      throw new Error("Google Sign-In did not return an ID token.");
+    }
+    const credential = GoogleAuthProvider.credential(result.idToken);
+    const userCredential = await signInWithCredential(auth, credential);
+    return userCredential.user;
+  }
   const result = await signInWithPopup(auth, googleProvider);
   return result.user;
 }
