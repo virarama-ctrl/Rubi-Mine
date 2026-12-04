@@ -61,19 +61,43 @@ export function validateEmailPasswordInput(params: {
 
 export function extractFirebaseErrorCode(err: unknown): string {
   if (err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string') {
-    return (err as { code: string }).code;
+    const rawCode = (err as { code: string }).code;
+    if (rawCode.startsWith('auth/') || rawCode.startsWith('firestore/')) {
+      return rawCode;
+    }
   }
-  if (err instanceof Error) {
-    const match = err.message.match(/\((auth\/[a-z0-9-]+)\)/i);
+
+  const message =
+    err instanceof Error
+      ? err.message
+      : err && typeof err === 'object' && 'message' in err && typeof (err as { message?: unknown }).message === 'string'
+        ? (err as { message: string }).message
+        : '';
+
+  if (message) {
+    const match = message.match(/\((auth\/[a-z0-9-]+)\)/i);
     if (match?.[1]) return match[1].toLowerCase();
     if (
-      err.message.includes('PERMISSION_DENIED') ||
-      err.message.includes('permission-denied') ||
-      err.message.includes('Missing or insufficient permissions')
+      message.includes('PERMISSION_DENIED') ||
+      message.includes('permission-denied') ||
+      message.includes('Missing or insufficient permissions')
     ) {
       return 'firestore/permission-denied';
     }
-    if (err.message.includes('offline') || err.message.includes('unavailable')) {
+    const lower = message.toLowerCase();
+    if (
+      lower.includes('cancel') ||
+      lower.includes('getcredentialcancellationexception') ||
+      lower.includes('user dismissed')
+    ) {
+      return 'auth/popup-closed-by-user';
+    }
+    if (
+      lower.includes('offline') ||
+      lower.includes('unavailable') ||
+      lower.includes('network') ||
+      lower.includes('timeout')
+    ) {
       return 'auth/network-request-failed';
     }
   }

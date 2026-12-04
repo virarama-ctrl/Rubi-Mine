@@ -118,6 +118,22 @@ test('mapFirebaseAuthError maps Firebase codes cleanly in EN & TA without leakin
     mapFirebaseAuthError(new Error('PERMISSION_DENIED: secret-token-xyz'), en),
     en.auth.profileAccessDenied
   );
+  // Native Android Credential Manager / Capacitor SocialLogin errors
+  assert.equal(
+    mapFirebaseAuthError(
+      { message: 'Google Sign-In failed: activity is cancelled by the user.' },
+      en
+    ),
+    en.auth.popupClosed
+  );
+  assert.equal(
+    mapFirebaseAuthError(new Error('GetCredentialCancellationException'), ta),
+    ta.auth.popupClosed
+  );
+  assert.equal(
+    mapFirebaseAuthError({ message: 'Google Sign-In failed: network timeout' }, en),
+    en.auth.networkError
+  );
 });
 
 test('storage isolates local saves strictly per UID and rejects cross-account cache reads', () => {

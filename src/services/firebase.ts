@@ -112,6 +112,7 @@ async function ensureSocialLoginInitialized(): Promise<void> {
     socialLoginInitPromise = SocialLogin.initialize({
       google: {
         webClientId: firebaseConfig.oAuthClientId,
+        mode: 'online',
       },
     }).catch((err) => {
       socialLoginInitPromise = null;
@@ -126,14 +127,12 @@ export async function signInWithGoogle(): Promise<User> {
   if (Capacitor.isNativePlatform()) {
     await ensureSocialLoginInitialized();
     const response = await SocialLogin.login({
-      provider: "google",
-      options: {
-        scopes: ["email", "profile"],
-      },
+      provider: 'google',
+      options: {},
     });
     const result = response.result as { idToken?: string | null };
     if (!result?.idToken) {
-      throw new Error("Google Sign-In did not return an ID token.");
+      throw new Error('Google Sign-In did not return an ID token.');
     }
     const credential = GoogleAuthProvider.credential(result.idToken);
     const userCredential = await signInWithCredential(auth, credential);
@@ -182,6 +181,14 @@ export async function sendPasswordReset(email: string): Promise<void> {
 }
 
 export async function signOutPlayer(): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      await ensureSocialLoginInitialized();
+      await SocialLogin.logout({ provider: 'google' });
+    } catch {
+      // Non-fatal: still sign out of Firebase Auth even if user signed in via email/password
+    }
+  }
   await signOut(auth);
 }
 

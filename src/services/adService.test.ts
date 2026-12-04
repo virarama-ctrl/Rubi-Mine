@@ -486,3 +486,56 @@ test('GitHub Actions cloud Android workflows enforce JDK 21, Android SDK 35, Gra
   assert.match(debugWorkflow, /gradle :app:signingReport/);
   assert.match(debugWorkflow, /rm -f "\$RUNNER_TEMP\/rubi-debug-keystore\.jks"/);
 });
+
+test('Native Android Google Sign-In configures MainActivity forwarding, firebase credential exchange, and matching OAuth clients', () => {
+  const root = process.cwd();
+  const mainActivity = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/com/rubitechpark/rubimine/MainActivity.kt'),
+    'utf8'
+  );
+  const firebaseTs = fs.readFileSync(path.join(root, 'src/services/firebase.ts'), 'utf8');
+  const googleServices = JSON.parse(
+    fs.readFileSync(path.join(root, 'android/app/google-services.json'), 'utf8')
+  );
+  const webFirebaseConfig = JSON.parse(
+    fs.readFileSync(path.join(root, 'firebase-applet-config.json'), 'utf8')
+  );
+
+  // MainActivity must implement ModifiedMainActivityForSocialLoginPlugin and forward Google OAuth intents
+  assert.match(mainActivity, /ModifiedMainActivityForSocialLoginPlugin/);
+  assert.match(mainActivity, /fun IHaveModifiedTheMainActivityForTheUseWithSocialLoginPlugin\(/);
+  assert.match(mainActivity, /override fun onActivityResult\(/);
+  assert.match(mainActivity, /GoogleProvider\.REQUEST_AUTHORIZE_GOOGLE_MIN/);
+  assert.match(mainActivity, /GoogleProvider\.REQUEST_AUTHORIZE_GOOGLE_MAX/);
+  assert.match(mainActivity, /handleGoogleLoginIntent\(requestCode,\s*data\)/);
+
+  // Existing AdMob bridge must remain intact in MainActivity
+  assert.match(mainActivity, /RubiRewardedInterstitialManager/);
+  assert.match(mainActivity, /RubiAdMobWebBridge/);
+
+  // Native Google Sign-In initializes online mode and exchanges ID token via signInWithCredential
+  assert.match(firebaseTs, /mode:\s*'online'/);
+  assert.match(firebaseTs, /GoogleAuthProvider\.credential\(result\.idToken\)/);
+  assert.match(firebaseTs, /signInWithCredential\(auth,\s*credential\)/);
+
+  // google-services.json contains both Android OAuth client (type 1) and Web OAuth client (type 3) matching web config
+  const oauthClients: Array<{
+    client_id: string;
+    client_type: number;
+    android_info?: { package_name?: string; certificate_hash?: string };
+  }> = googleServices.client[0].oauth_client || [];
+  const androidClient = oauthClients.find(
+    (c) =>
+      c.client_type === 1 &&
+      c.android_info?.package_name === 'com.rubitechpark.rubimine' &&
+      Boolean(c.android_info?.certificate_hash)
+  );
+  const webClient = oauthClients.find(
+    (c) => c.client_type === 3 && c.client_id === webFirebaseConfig.oAuthClientId
+  );
+  assert.ok(androidClient, 'Android OAuth client (client_type 1) with SHA-1 must exist');
+  assert.ok(
+    webClient,
+    'Web OAuth client (client_type 3) must match firebase-applet-config.json oAuthClientId'
+  );
+});
