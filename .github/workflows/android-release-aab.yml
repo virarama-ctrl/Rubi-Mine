@@ -64,6 +64,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+          cache-disabled: false
+          cache-read-only: false
+          gradle-home-cache-cleanup: true
 
       - name: Verify API 36, Package ID & Production Release AdMob IDs
         run: |
@@ -109,6 +112,15 @@ jobs:
         run: |
           echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/rubi-upload-keystore.jks"
 
+      - name: Verify Google Maven Central mirror hosts kotlin-stdlib-jdk8:2.1.0
+        run: |
+          MIRROR_URL="https://maven-central.storage-download.googleapis.com/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/2.1.0/kotlin-stdlib-jdk8-2.1.0.pom"
+          HTTP_CODE=$(curl -sS -o /dev/null -w "%{http_code}" --retry 3 --retry-delay 5 --retry-all-errors "$MIRROR_URL" || true)
+          echo "Google Maven Central mirror HTTP status for kotlin-stdlib-jdk8:2.1.0: $HTTP_CODE"
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "WARNING: Mirror returned HTTP $HTTP_CODE; Gradle will fall back to Maven Central."
+          fi
+
       - name: Compile Signed Release AAB
         working-directory: android
         env:
@@ -118,7 +130,32 @@ jobs:
           RUBI_UPLOAD_KEY_PASSWORD: ${{ secrets.RUBI_UPLOAD_KEY_PASSWORD }}
           RUBI_VERSION_CODE: ${{ inputs.version_code }}
           RUBI_VERSION_NAME: ${{ inputs.version_name }}
-        run: gradle :app:bundleRelease --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          MAX_ATTEMPTS=3
+          BACKOFF_SEC=15
+          LOG_FILE="$RUNNER_TEMP/gradle-release.log"
+          trap 'rm -f "$LOG_FILE"' EXIT
+
+          for ATTEMPT in $(seq 1 "$MAX_ATTEMPTS"); do
+            echo "=== Gradle :app:bundleRelease attempt $ATTEMPT of $MAX_ATTEMPTS ==="
+            : > "$LOG_FILE"
+            if gradle :app:bundleRelease --init-script gradle/maven-mirror.init.gradle --no-daemon --stacktrace --no-parallel --max-workers=2 2>&1 | tee "$LOG_FILE"; then
+              echo "Gradle :app:bundleRelease succeeded on attempt $ATTEMPT."
+              exit 0
+            fi
+            EXIT_CODE=$?
+
+            if [ "$ATTEMPT" -lt "$MAX_ATTEMPTS" ] && grep -Eqi '(status code 429|HTTP 429|Too Many Requests|status code 50[234]|Read timed out|Connect timed out|Connection reset|Could not GET .*maven|Could not HEAD .*maven|Temporary failure in name resolution)' "$LOG_FILE"; then
+              echo "Transient HTTP/network error detected. Retrying in ${BACKOFF_SEC}s (exponential backoff)..."
+              sleep "$BACKOFF_SEC"
+              BACKOFF_SEC=$((BACKOFF_SEC * 2))
+            else
+              echo "Build failed with non-retryable error (or retries exhausted)."
+              exit "$EXIT_CODE"
+            fi
+          done
+          exit 1
 
       - name: Remove temporary keystore from runner
         if: always()

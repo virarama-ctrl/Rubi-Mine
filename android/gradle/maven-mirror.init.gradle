@@ -1,0 +1,71 @@
+// Ensures Google's high-availability Maven Central mirror is checked BEFORE
+// repo.maven.apache.org across ALL projects and subproject buildscript blocks
+// (including Capacitor/Cordova plugins inside node_modules), while keeping
+// Maven Central intact as a fallback repository.
+//
+// Loaded via: gradle --init-script gradle/maven-mirror.init.gradle
+
+import org.gradle.api.artifacts.dsl.RepositoryHandler
+import org.gradle.api.artifacts.repositories.ArtifactRepository
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+def googleMirrorUri = new URI('https://maven-central.storage-download.googleapis.com/maven2/')
+def mavenCentralUri = new URI('https://repo.maven.apache.org/maven2/')
+
+def isGoogleMirror = { ArtifactRepository repo ->
+    if (!(repo instanceof MavenArtifactRepository)) return false
+    def urlStr = repo.url?.toString() ?: ''
+    return urlStr.startsWith('https://maven-central.storage-download.googleapis.com')
+}
+
+def isMavenCentral = { ArtifactRepository repo ->
+    if (!(repo instanceof MavenArtifactRepository)) return false
+    def urlStr = repo.url?.toString() ?: ''
+    return urlStr.startsWith('https://repo.maven.apache.org/maven2') ||
+        urlStr.startsWith('https://repo1.maven.org/maven2')
+}
+
+def ensureMirrorBeforeCentral = { RepositoryHandler handler ->
+    handler.all { ArtifactRepository repo ->
+        if (repo.name == 'MavenCentralFallback') return
+        if (isMavenCentral(repo)) {
+            boolean mirrorAlreadyPresent = handler.any { existing -> isGoogleMirror(existing) }
+            if (!mirrorAlreadyPresent) {
+                repo.url = googleMirrorUri
+            }
+        }
+    }
+}
+
+def appendCentralFallback = { RepositoryHandler handler ->
+    boolean hasCentral = handler.any { existing -> isMavenCentral(existing) }
+    boolean hasMirror = handler.any { existing -> isGoogleMirror(existing) }
+    if (hasMirror && !hasCentral) {
+        handler.maven {
+            name = 'MavenCentralFallback'
+            url = mavenCentralUri
+        }
+    }
+}
+
+gradle.beforeSettings { settings ->
+    ensureMirrorBeforeCentral(settings.pluginManagement.repositories)
+    ensureMirrorBeforeCentral(settings.dependencyResolutionManagement.repositories)
+}
+
+gradle.settingsEvaluated { settings ->
+    appendCentralFallback(settings.pluginManagement.repositories)
+    appendCentralFallback(settings.dependencyResolutionManagement.repositories)
+}
+
+gradle.beforeProject { project ->
+    // Intercept subproject buildscript.repositories (e.g. Capacitor plugins in node_modules)
+    // synchronously as each build.gradle is evaluated, before classpath resolution runs.
+    ensureMirrorBeforeCentral(project.buildscript.repositories)
+    ensureMirrorBeforeCentral(project.repositories)
+}
+
+gradle.afterProject { project ->
+    appendCentralFallback(project.buildscript.repositories)
+    appendCentralFallback(project.repositories)
+}
