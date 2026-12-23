@@ -15,6 +15,10 @@ import {
 import { CHAPTERS } from '../game/chapters';
 import { getChapterTheme, getThemeForLevel } from '../game/chapterThemes';
 import { CompletionPhase } from '../game/completionSequence';
+import {
+  CoinSpendFeatureId,
+  hasClaimedTripleReward,
+} from '../game/monetizationConfig';
 import { computeLevelCompletionReward } from '../game/progression';
 import {
   calculateStars,
@@ -62,6 +66,18 @@ interface GameplayScreenProps {
     runId?: string
   ) => void;
   onWatchRewardedAd: (track: RewardedAdTrack, onGranted?: () => void) => void;
+  onRequestTripleCoins: (
+    levelId: number,
+    normalRewardCoins: number,
+    onGranted: (bonusCoins: number) => void
+  ) => void;
+  onRequestAdUnlockedAction: (params: {
+    featureId: CoinSpendFeatureId;
+    featureName: string;
+    coinCost: number;
+    reason: string;
+    onExecute: () => void;
+  }) => void;
   onNotifyPopup: (req: ValidationPopupRequest) => void;
   onNextLevel: () => void;
   onBackToMap: () => void;
@@ -81,6 +97,8 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
   onSpendCoinsOrBooster,
   onLevelComplete,
   onWatchRewardedAd,
+  onRequestTripleCoins,
+  onRequestAdUnlockedAction,
   onNotifyPopup,
   onNextLevel,
   onBackToMap,
@@ -93,6 +111,10 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
   const [moves, setMoves] = useState(0);
   const [hintsUsed, setHintsUsed] = useState(0);
   const hintsUsedRef = useRef(0);
+  const pathsRef = useRef<Record<string, GridCoord[]>>({});
+  pathsRef.current = paths;
+  const hintPathsRef = useRef<Record<string, GridCoord[]>>({});
+  hintPathsRef.current = hintPaths;
   const [extraMovesAdded, setExtraMovesAdded] = useState(0);
   const [paused, setPaused] = useState(false);
   const [victoryData, setVictoryData] = useState<{
@@ -103,6 +125,7 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
     coinsEarned: number;
     bonusCoins: number;
   } | null>(null);
+  const [tripleBonusGranted, setTripleBonusGranted] = useState(0);
   const [completionPhase, setCompletionPhase] = useState<CompletionPhase>('idle');
   const [hudDisplayedCoins, setHudDisplayedCoins] = useState<number | null>(null);
   const [hudCoinBumping, setHudCoinBumping] = useState(false);
@@ -154,6 +177,7 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
     setExtraMovesAdded(0);
     setPaused(false);
     setVictoryData(null);
+    setTripleBonusGranted(0);
     setCompletionPhase('idle');
     setHudDisplayedCoins(null);
     setHudCoinBumping(false);
@@ -368,37 +392,51 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
 
   const handleReset = () => {
     if (interactionLocked) return;
-    soundEngine.playButtonClick();
-    setHistory((h) => [...h.slice(-24), paths]);
-    setPaths({});
-    setHintPaths({});
-    showToast(t.reset, 'info');
+    if (Object.keys(pathsRef.current).length === 0 && Object.keys(hintPathsRef.current).length === 0) {
+      showToast(t.nothingToReset, 'info');
+      return;
+    }
+    onRequestAdUnlockedAction({
+      featureId: 'reset',
+      featureName: t.resetUtilityLabel,
+      coinCost: 0,
+      reason: 'utility_reset',
+      onExecute: () => {
+        soundEngine.playButtonClick();
+        setHistory((h) => [...h.slice(-24), pathsRef.current]);
+        setPaths({});
+        setHintPaths({});
+        showToast(t.reset, 'info');
+      },
+    });
   };
 
   const findNextHintTargetPair = useCallback(
-    (revealFullPair: boolean) => {
+    (revealFullPair: boolean, currentPaths = pathsRef.current, currentHints = hintPathsRef.current) => {
       const isReady = (p: (typeof level.pairs)[number]) =>
-        !isPairComplete(p, paths[p.id]) && Boolean(level.solutionPaths[p.id]);
+        !isPairComplete(p, currentPaths[p.id]) && Boolean(level.solutionPaths[p.id]);
       const isUnlockedReady = (p: (typeof level.pairs)[number]) =>
-        isReady(p) && canStartPair(level, p, paths).ok;
+        isReady(p) && canStartPair(level, p, currentPaths).ok;
 
       if (revealFullPair) {
         return level.pairs.find(isUnlockedReady) || level.pairs.find(isReady);
       }
       // Prefer an unlocked uncompleted pair not already shown as a ghost hint
       return (
-        level.pairs.find((p) => isUnlockedReady(p) && !hintPaths[p.id]) ||
+        level.pairs.find((p) => isUnlockedReady(p) && !currentHints[p.id]) ||
         level.pairs.find(isUnlockedReady) ||
-        level.pairs.find((p) => isReady(p) && !hintPaths[p.id]) ||
+        level.pairs.find((p) => isReady(p) && !currentHints[p.id]) ||
         level.pairs.find(isReady)
       );
     },
-    [hintPaths, level, paths]
+    [level]
   );
 
   const applyNextHintPath = useCallback(
     (revealFullPair: boolean) => {
-      const nextPair = findNextHintTargetPair(revealFullPair);
+      const livePaths = pathsRef.current;
+      const liveHints = hintPathsRef.current;
+      const nextPair = findNextHintTargetPair(revealFullPair, livePaths, liveHints);
       if (!nextPair) return false;
       const sol = level.solutionPaths[nextPair.id];
       if (!sol) return false;
@@ -411,7 +449,7 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
       if (revealFullPair) {
         const solKeys = new Set(sol.map((c) => `${c.row},${c.col}`));
         const cleaned: Record<string, GridCoord[]> = {};
-        for (const [pid, p] of Object.entries(paths)) {
+        for (const [pid, p] of Object.entries(livePaths)) {
           if (pid === nextPair.id) continue;
           const overlaps = p.some((c) => solKeys.has(`${c.row},${c.col}`));
           if (!overlaps) cleaned[pid] = p;
@@ -425,7 +463,7 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
       }
       return true;
     },
-    [findNextHintTargetPair, handlePathsChange, level.id, level.solutionPaths, paths]
+    [findNextHintTargetPair, handlePathsChange, level.id, level.solutionPaths]
   );
 
   const handleBasicHint = () => {
@@ -434,17 +472,22 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
       showToast(t.fullBoardRequired, 'info');
       return;
     }
-    if (onSpendCoinsOrBooster('hint', ECONOMY_CONFIG.BOOSTER_PRICES.hint, 'basic_hint')) {
-      applyNextHintPath(false);
-    } else {
-      onNotifyPopup({
-        code: 'insufficient_coins',
-        type: 'warning',
-        title: t.validationTitles.warning,
-        message: t.insufficientCoins,
-        force: true,
-      });
+    // Preserve free usage of owned inventory booster; gate coin spend with rewarded ad unlock
+    if (save.boosters.hint > 0) {
+      if (onSpendCoinsOrBooster('hint', ECONOMY_CONFIG.BOOSTER_PRICES.hint, 'basic_hint')) {
+        applyNextHintPath(false);
+      }
+      return;
     }
+    onRequestAdUnlockedAction({
+      featureId: 'hint',
+      featureName: t.basicHint,
+      coinCost: ECONOMY_CONFIG.BOOSTER_PRICES.hint,
+      reason: 'basic_hint',
+      onExecute: () => {
+        applyNextHintPath(false);
+      },
+    });
   };
 
   const handleRevealPair = () => {
@@ -453,44 +496,61 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
       showToast(t.fullBoardRequired, 'info');
       return;
     }
-    if (onSpendCoinsOrBooster('shuffle', ECONOMY_CONFIG.BOOSTER_PRICES.shuffle, 'reveal_pair')) {
-      applyNextHintPath(true);
-    } else {
-      onNotifyPopup({
-        code: 'insufficient_coins',
-        type: 'warning',
-        title: t.validationTitles.warning,
-        message: t.insufficientCoins,
-        force: true,
-      });
+    if (save.boosters.shuffle > 0) {
+      if (onSpendCoinsOrBooster('shuffle', ECONOMY_CONFIG.BOOSTER_PRICES.shuffle, 'reveal_pair')) {
+        applyNextHintPath(true);
+      }
+      return;
     }
+    onRequestAdUnlockedAction({
+      featureId: 'reveal_pair',
+      featureName: t.revealPair,
+      coinCost: ECONOMY_CONFIG.BOOSTER_PRICES.shuffle,
+      reason: 'reveal_pair',
+      onExecute: () => {
+        applyNextHintPath(true);
+      },
+    });
   };
 
   const handleRemoveIncorrect = () => {
     if (interactionLocked) return;
-    let removed = 0;
-    const cleaned: Record<string, GridCoord[]> = {};
-    for (const [pid, p] of Object.entries(paths)) {
-      const sol = level.solutionPaths[pid];
-      if (!sol) {
-        cleaned[pid] = p;
-        continue;
-      }
-      const solKeys = new Set(sol.map((c) => `${c.row},${c.col}`));
-      const allOnSol = p.every((c) => solKeys.has(`${c.row},${c.col}`));
-      if (allOnSol) {
-        cleaned[pid] = p;
-      } else {
-        removed++;
-      }
+    if (Object.keys(pathsRef.current).length === 0) {
+      showToast(t.nothingToReview, 'info');
+      return;
     }
-    if (removed > 0) {
-      soundEngine.playButtonClick();
-      setHistory((h) => [...h.slice(-24), paths]);
-      setPaths(cleaned);
-    } else {
-      showToast(t.tutorialHint, 'info');
-    }
+    onRequestAdUnlockedAction({
+      featureId: 'review',
+      featureName: t.reviewUtilityLabel,
+      coinCost: 0,
+      reason: 'utility_review',
+      onExecute: () => {
+        let removed = 0;
+        const current = pathsRef.current;
+        const cleaned: Record<string, GridCoord[]> = {};
+        for (const [pid, p] of Object.entries(current)) {
+          const sol = level.solutionPaths[pid];
+          if (!sol) {
+            cleaned[pid] = p;
+            continue;
+          }
+          const solKeys = new Set(sol.map((c) => `${c.row},${c.col}`));
+          const allOnSol = p.every((c) => solKeys.has(`${c.row},${c.col}`));
+          if (allOnSol) {
+            cleaned[pid] = p;
+          } else {
+            removed++;
+          }
+        }
+        if (removed > 0) {
+          soundEngine.playButtonClick();
+          setHistory((h) => [...h.slice(-24), current]);
+          setPaths(cleaned);
+        } else {
+          showToast(t.tutorialHint, 'info');
+        }
+      },
+    });
   };
 
   const handleFreeHintAd = () => {
@@ -759,6 +819,15 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
             nextChapter ? (language === 'ta' ? nextChapter.nameTa : nextChapter.nameEn) : undefined
           }
           nextChapterTheme={nextChapterTheme}
+          tripleClaimed={hasClaimedTripleReward(save, level.id, todayKey, weekKey)}
+          tripleBonusGranted={tripleBonusGranted}
+          onWatchTripleCoins={() =>
+            onRequestTripleCoins(
+              level.id,
+              victoryData.coinsEarned + victoryData.bonusCoins,
+              (bonusCoins) => setTripleBonusGranted(bonusCoins)
+            )
+          }
           onPhaseChange={setCompletionPhase}
           onCoinProgress={handleCoinProgress}
           onNextLevel={onNextLevel}
@@ -774,25 +843,31 @@ export const GameplayScreen: React.FC<GameplayScreenProps> = ({
           coins={save.coins}
           onBuyExtraMoves={() => {
             if (gameOverReason !== 'moves') return;
-            if (
-              onSpendCoinsOrBooster(
-                'extraMoves',
-                ECONOMY_CONFIG.BOOSTER_PRICES.extraMoves,
-                'extra_moves'
-              )
-            ) {
-              setExtraMovesAdded((m) => m + 5);
-              setGameOverReason(null);
-              document.body.dataset.state = 'playing';
-            } else {
-              onNotifyPopup({
-                code: 'insufficient_coins',
-                type: 'warning',
-                title: t.validationTitles.warning,
-                message: t.insufficientCoins,
-                force: true,
-              });
+            if (save.boosters.extraMoves > 0) {
+              if (
+                onSpendCoinsOrBooster(
+                  'extraMoves',
+                  ECONOMY_CONFIG.BOOSTER_PRICES.extraMoves,
+                  'extra_moves'
+                )
+              ) {
+                setExtraMovesAdded((m) => m + 5);
+                setGameOverReason(null);
+                document.body.dataset.state = 'playing';
+              }
+              return;
             }
+            onRequestAdUnlockedAction({
+              featureId: 'extra_moves',
+              featureName: t.extraMoves,
+              coinCost: ECONOMY_CONFIG.BOOSTER_PRICES.extraMoves,
+              reason: 'extra_moves',
+              onExecute: () => {
+                setExtraMovesAdded((m) => m + 5);
+                setGameOverReason(null);
+                document.body.dataset.state = 'playing';
+              },
+            });
           }}
           onWatchAdExtraMoves={() => {
             if (gameOverReason !== 'moves') return;

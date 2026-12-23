@@ -279,6 +279,161 @@ export const RewardedAdDisclosureModal: React.FC<RewardedAdDisclosureModalProps>
   );
 };
 
+interface CoinSpendAdUnlockModalProps {
+  t: Translations;
+  featureName: string;
+  coinCost: number;
+  currentBalance: number;
+  remainingDailyAds: number;
+  dailyLimit: number;
+  adState: AdLifecycleState;
+  nativeAvailable: boolean;
+  errorMessage?: string | null;
+  onWatchAdUnlock: () => void;
+  onCancel: () => void;
+}
+
+/**
+ * Single-use Rewarded Ad Unlock confirmation modal shown before any coin-spending
+ * feature or gated gameplay utility executes. Never deducts coins prior to
+ * verified ad completion and never simulates ads on web preview.
+ */
+export const CoinSpendAdUnlockModal: React.FC<CoinSpendAdUnlockModalProps> = ({
+  t,
+  featureName,
+  coinCost,
+  currentBalance,
+  remainingDailyAds,
+  dailyLimit,
+  adState,
+  nativeAvailable,
+  errorMessage,
+  onWatchAdUnlock,
+  onCancel,
+}) => {
+  const isBusy = adState === 'loading' || adState === 'loaded' || adState === 'displayed';
+  const isCapReached = remainingDailyAds <= 0;
+  const insufficientCoins = coinCost > 0 && currentBalance < coinCost;
+  const canStartAd = nativeAvailable && !isCapReached && !insufficientCoins;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t.unlockSpendTitle}
+      data-testid="coin-spend-ad-unlock-modal"
+      className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4"
+    >
+      <div className="w-full max-w-md rounded-3xl p-6 bg-[#141728] border border-amber-500/45 shadow-2xl">
+        <div className="flex items-center justify-between text-xs text-slate-400 mb-3">
+          <span className="font-semibold text-amber-300">{t.unlockSpendTitle}</span>
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label={t.cancel}
+            className="min-h-[36px] min-w-[36px] rounded-lg hover:bg-white/10 flex items-center justify-center text-slate-300 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="rounded-2xl p-5 bg-[#0B0D18] border border-slate-800 text-center">
+          <Tv className="w-9 h-9 text-amber-400 mx-auto mb-2.5" />
+          <h3 className="font-display font-bold text-lg text-white">{featureName}</h3>
+          <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
+            {t.unlockSpendSubtitle}
+          </p>
+
+          <div className="mt-4 grid grid-cols-2 gap-2.5 text-left font-mono-num">
+            <div className="rounded-xl p-3 bg-[#121629] border border-amber-500/30">
+              <div className="text-[10px] text-slate-400">{t.unlockSpendCostLabel}</div>
+              <div className="mt-0.5 text-sm font-bold text-amber-300 flex items-center gap-1">
+                <Coins className="w-3.5 h-3.5 shrink-0" />
+                <span>{coinCost > 0 ? `${coinCost} ${t.coins}` : t.unlockSpendFreeNote}</span>
+              </div>
+            </div>
+            <div className="rounded-xl p-3 bg-[#121629] border border-slate-700/80">
+              <div className="text-[10px] text-slate-400">{t.unlockSpendBalanceLabel}</div>
+              <div
+                className={`mt-0.5 text-sm font-bold ${
+                  insufficientCoins ? 'text-rose-400' : 'text-emerald-300'
+                }`}
+              >
+                {currentBalance} {t.coins}
+              </div>
+            </div>
+          </div>
+
+          <p className="text-[10px] text-slate-400 mt-3">{t.unlockSpendOneTimeNote}</p>
+
+          <div className="mt-3 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs font-mono-num text-slate-300">
+            <span>{t.adDailyRemaining}</span>
+            <strong className={isCapReached ? 'text-rose-400' : 'text-emerald-400'}>
+              {remainingDailyAds}/{dailyLimit}
+            </strong>
+          </div>
+        </div>
+
+        {insufficientCoins && (
+          <div className="mt-3 rounded-xl p-3 bg-rose-950/40 border border-rose-500/40 text-xs text-rose-200 flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            <span>{t.unlockSpendInsufficient}</span>
+          </div>
+        )}
+
+        {!nativeAvailable && !insufficientCoins && (
+          <div className="mt-3 rounded-xl p-3.5 bg-amber-950/35 border border-amber-500/40 text-left flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <div className="text-xs font-bold text-amber-200">{t.adUnavailableWebTitle}</div>
+              <p className="text-[11px] text-slate-300 mt-0.5 leading-relaxed">
+                {t.adUnavailableWebBody}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {errorMessage && nativeAvailable && (
+          <div className="mt-3 rounded-xl p-3 bg-rose-950/40 border border-rose-500/40 text-xs text-rose-200">
+            {errorMessage}
+          </div>
+        )}
+
+        <div className="mt-5 flex flex-col gap-2.5">
+          {canStartAd && (
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={onWatchAdUnlock}
+              className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-emerald-500 hover:brightness-110 disabled:opacity-60 text-slate-950 font-display font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer"
+            >
+              {isBusy ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>{t.adLoading}</span>
+                </>
+              ) : (
+                <>
+                  <Tv className="w-4 h-4" />
+                  <span>{t.watchAdUnlockBtn}</span>
+                </>
+              )}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onCancel}
+            className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#1E233A] hover:bg-[#272D4B] text-slate-200 text-xs font-semibold cursor-pointer"
+          >
+            {t.cancel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 interface HowToPlayModalProps {
   t: Translations;
   onClose: () => void;

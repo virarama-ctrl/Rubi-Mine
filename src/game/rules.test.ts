@@ -14,12 +14,19 @@ import { getLevelById } from './levels';
 import {
   applyVerifiedPurchaseGrant,
   applyVerifiedRewardedAdCompletion,
+  applyVerifiedTripleCoinReward,
+  computeTripleCoinOffer,
+  createSingleUseAdUnlockToken,
   CURRENCY_POLICY,
+  executeAdUnlockedCoinTransaction,
   getRemainingDailyAds,
+  getTripleRewardClaimKey,
+  hasClaimedTripleReward,
   PLAY_BILLING_CATALOG,
   REWARD_CONFIG,
   SUBSCRIPTION_ARCHITECTURE,
 } from './monetizationConfig';
+import { applyLevelCompletionToSave } from './progression';
 import {
   applyCoinTransaction,
   calculateStars,
@@ -477,3 +484,287 @@ test('completion choreography phases, Bezier gem flight, coin count-up, and rewa
   assert.equal(threeStarSnap.totalCoinsEarned, 17);
   assert.equal(threeStarSnap.newBestMoves, 6);
 });
+
+test('Feature 1 (3X Coin Reward): normal reward, exact 3X math, wallet protection, next level without ad, duplicate prevention, and restart persistence', () => {
+  const today = '2026-12-23';
+  const week = '2026-W52';
+  const level1 = getLevelById(1);
+  const baseSave: PlayerSaveData = {
+    ...createInitialSaveData(),
+    coins: 500, // Existing wallet balance MUST NEVER be multiplied
+    claimedRewardKeys: [],
+    levelProgress: {},
+    transactions: [],
+  };
+
+  // 1. Normal coin reward after level completion (1-star clear = 10 coins)
+  const normalCompletion = applyLevelCompletionToSave(
+    baseSave,
+    level1,
+    1,
+    14,
+    0,
+    today,
+    week,
+    'run_l1_normal'
+  );
+  const normalEarned = normalCompletion.reward.totalCoins;
+  assert.equal(normalEarned, level1.coinReward);
+  assert.equal(normalEarned, 10);
+  assert.equal(normalCompletion.save.coins, 510);
+
+  // 3. Next level progression without watching an ad (frontier advances, normal reward preserved)
+  assert.ok(normalCompletion.save.currentLevel >= 2);
+  assert.equal(hasClaimedTripleReward(normalCompletion.save, 1, today, week), false);
+
+  // 2. Successful 3X coin reward (10 normal -> +20 bonus = 30 total for level; wallet = 500 + 30 = 530)
+  const offer = computeTripleCoinOffer(normalEarned);
+  assert.equal(offer.eligible, true);
+  assert.equal(offer.normalCoins, 10);
+  assert.equal(offer.bonusCoins, 20);
+  assert.equal(offer.tripleTotalCoins, 30);
+
+  const tripleResult = applyVerifiedTripleCoinReward(normalCompletion.save, {
+    levelId: 1,
+    normalRewardCoins: normalEarned,
+    todayKey: today,
+    weekKey: week,
+    rewardTxId: 'admob_3x_tx_1',
+  });
+  assert.equal(tripleResult.ok, true);
+  assert.equal(tripleResult.bonusCoinsGranted, 20);
+  assert.equal(tripleResult.tripleTotalCoins, 30);
+  assert.equal(tripleResult.save.coins, 530); // Never 510 * 3 = 1530!
+  assert.equal(tripleResult.save.adsWatchedCount, 1);
+  assert.equal(tripleResult.save.adDailyCount, 1);
+  assert.equal(tripleResult.save.transactions[0].delta, 20);
+  assert.equal(tripleResult.save.transactions[0].balanceAfter, 530);
+  assert.equal(tripleResult.save.transactions[0].category, 'ad_reward');
+  assert.equal(hasClaimedTripleReward(tripleResult.save, 1, today, week), true);
+
+  // Verify 3-star bonus example: 10 base + 10 3-star = 20 normal -> +40 bonus = 60 total
+  const threeStarOffer = computeTripleCoinOffer(20);
+  assert.equal(threeStarOffer.bonusCoins, 40);
+  assert.equal(threeStarOffer.tripleTotalCoins, 60);
+
+  // 4. Duplicate 3X reward prevention (same levelId, different txId)
+  const dupLevel = applyVerifiedTripleCoinReward(tripleResult.save, {
+    levelId: 1,
+    normalRewardCoins: 10,
+    todayKey: today,
+    weekKey: week,
+    rewardTxId: 'admob_3x_tx_2_attempt',
+  });
+  assert.equal(dupLevel.ok, false);
+  assert.equal(dupLevel.error, 'already_claimed_level');
+  assert.equal(dupLevel.save.coins, 530);
+
+  // Duplicate txId prevention on another level
+  const dupTx = applyVerifiedTripleCoinReward(tripleResult.save, {
+    levelId: 2,
+    normalRewardCoins: 10,
+    todayKey: today,
+    weekKey: week,
+    rewardTxId: 'admob_3x_tx_1',
+  });
+  assert.equal(dupTx.ok, false);
+  assert.equal(dupTx.error, 'duplicate_tx');
+  assert.equal(dupTx.save.coins, 530);
+
+  // Daily cap enforcement
+  const cappedSave = {
+    ...tripleResult.save,
+    adDailyDate: today,
+    adDailyCount: REWARD_CONFIG.dailyRewardedAdLimit,
+  };
+  const cappedRes = applyVerifiedTripleCoinReward(cappedSave, {
+    levelId: 3,
+    normalRewardCoins: 10,
+    todayKey: today,
+    weekKey: week,
+    rewardTxId: 'admob_3x_tx_cap',
+  });
+  assert.equal(cappedRes.ok, false);
+  assert.equal(cappedRes.error, 'daily_limit_reached');
+
+  // Ensure normal reward is NOT credited twice when re-running same runId
+  const dupNormalRun = applyLevelCompletionToSave(
+    tripleResult.save,
+    level1,
+    1,
+    14,
+    0,
+    today,
+    week,
+    'run_l1_normal'
+  );
+  assert.equal(dupNormalRun.save.coins, 530);
+
+  // 11. Persistence after restart (JSON round-trip -> hydratePlayerSave)
+  const rawJson = JSON.stringify(tripleResult.save);
+  const restored = hydratePlayerSave(JSON.parse(rawJson) as Partial<PlayerSaveData>);
+  assert.equal(restored.coins, 530);
+  assert.equal(hasClaimedTripleReward(restored, 1, today, week), true);
+  assert.ok(restored.claimedRewardKeys.includes(getTripleRewardClaimKey(1, today, week)));
+  assert.equal(restored.transactions[0].balanceAfter, 530);
+
+  const afterRestartAttempt = applyVerifiedTripleCoinReward(restored, {
+    levelId: 1,
+    normalRewardCoins: 10,
+    todayKey: today,
+    weekKey: week,
+    rewardTxId: 'admob_3x_tx_after_restart',
+  });
+  assert.equal(afterRestartAttempt.ok, false);
+  assert.equal(afterRestartAttempt.error, 'already_claimed_level');
+  assert.equal(afterRestartAttempt.save.coins, 530);
+});
+
+test('Feature 2 (Rewarded Ad Unlock Before Spending Coins): Hint, Reset, Review, one-time token enforcement, exact deduction, and insufficient balance protection', () => {
+  const today = '2026-12-23';
+  const usedTokenIds = new Set<string>();
+  let save: PlayerSaveData = {
+    ...createInitialSaveData(),
+    coins: 50,
+    claimedRewardKeys: [],
+    transactions: [],
+  };
+
+  // Without watching an ad (no token), transaction is rejected and balance unchanged
+  const missingToken = executeAdUnlockedCoinTransaction(save, {
+    token: null,
+    expectedFeatureId: 'hint',
+    expectedCoinCost: 20,
+    reason: 'basic_hint',
+    usedTokenIds,
+    todayKey: today,
+  });
+  assert.equal(missingToken.ok, false);
+  assert.equal(missingToken.error, 'token_missing');
+  assert.equal(missingToken.save.coins, 50);
+
+  // 5 & 9. Hint unlock after watching an ad (20 coins exact deduction + ledger)
+  const hintToken = createSingleUseAdUnlockToken('hint', 20, 'ad_unlock_tx_hint_1');
+  assert.ok(hintToken);
+  const hintRes = executeAdUnlockedCoinTransaction(save, {
+    token: hintToken,
+    expectedFeatureId: 'hint',
+    expectedCoinCost: 20,
+    reason: 'basic_hint',
+    usedTokenIds,
+    todayKey: today,
+  });
+  assert.equal(hintRes.ok, true);
+  assert.equal(hintRes.deductedCoins, 20);
+  assert.equal(hintRes.save.coins, 30);
+  assert.equal(hintRes.save.transactions[0].delta, -20);
+  assert.equal(hintRes.save.transactions[0].balanceAfter, 30);
+  assert.equal(hintRes.save.transactions[0].reason, 'basic_hint');
+  save = hintRes.save;
+
+  // 8. One-time unlock enforcement: reusing consumed token fails
+  const reused = executeAdUnlockedCoinTransaction(save, {
+    token: hintToken,
+    expectedFeatureId: 'hint',
+    expectedCoinCost: 20,
+    reason: 'basic_hint',
+    usedTokenIds,
+    todayKey: today,
+  });
+  assert.equal(reused.ok, false);
+  assert.equal(reused.error, 'token_already_used');
+  assert.equal(reused.save.coins, 30);
+
+  // Feature mismatch rejected
+  const wrongFeatureToken = createSingleUseAdUnlockToken('reset', 0, 'ad_unlock_tx_mismatch');
+  const mismatchRes = executeAdUnlockedCoinTransaction(save, {
+    token: wrongFeatureToken,
+    expectedFeatureId: 'review',
+    expectedCoinCost: 0,
+    reason: 'utility_review',
+    usedTokenIds,
+    todayKey: today,
+  });
+  assert.equal(mismatchRes.ok, false);
+  assert.equal(mismatchRes.error, 'feature_mismatch');
+
+  // Cost mismatch rejected
+  const wrongCostToken = createSingleUseAdUnlockToken('hint', 10, 'ad_unlock_tx_cost');
+  const costMismatchRes = executeAdUnlockedCoinTransaction(save, {
+    token: wrongCostToken,
+    expectedFeatureId: 'hint',
+    expectedCoinCost: 20,
+    reason: 'basic_hint',
+    usedTokenIds,
+    todayKey: today,
+  });
+  assert.equal(costMismatchRes.ok, false);
+  assert.equal(costMismatchRes.error, 'cost_mismatch');
+
+  // 6. Reset unlock after watching an ad (0 coins preserved utility)
+  const resetToken = createSingleUseAdUnlockToken('reset', 0, 'ad_unlock_tx_reset_1');
+  const resetRes = executeAdUnlockedCoinTransaction(save, {
+    token: resetToken,
+    expectedFeatureId: 'reset',
+    expectedCoinCost: 0,
+    reason: 'utility_reset',
+    usedTokenIds,
+    todayKey: today,
+  });
+  assert.equal(resetRes.ok, true);
+  assert.equal(resetRes.deductedCoins, 0);
+  assert.equal(resetRes.save.coins, 30);
+  save = resetRes.save;
+
+  // 7. Review / Clear Errors unlock after watching an ad (0 coins preserved utility)
+  const reviewToken = createSingleUseAdUnlockToken('review', 0, 'ad_unlock_tx_review_1');
+  const reviewRes = executeAdUnlockedCoinTransaction(save, {
+    token: reviewToken,
+    expectedFeatureId: 'review',
+    expectedCoinCost: 0,
+    reason: 'utility_review',
+    usedTokenIds,
+    todayKey: today,
+  });
+  assert.equal(reviewRes.ok, true);
+  assert.equal(reviewRes.deductedCoins, 0);
+  assert.equal(reviewRes.save.coins, 30);
+  save = reviewRes.save;
+
+  // 10. Insufficient coin balance (balance 30 < level key cost 80 -> rejected, never negative)
+  const keyToken = createSingleUseAdUnlockToken('buy_level_key', 80, 'ad_unlock_tx_key_fail');
+  const insuffRes = executeAdUnlockedCoinTransaction(save, {
+    token: keyToken,
+    expectedFeatureId: 'buy_level_key',
+    expectedCoinCost: 80,
+    reason: 'buy_level_key',
+    usedTokenIds,
+    todayKey: today,
+  });
+  assert.equal(insuffRes.ok, false);
+  assert.equal(insuffRes.error, 'insufficient_coins');
+  assert.equal(insuffRes.save.coins, 30);
+  assert.ok(insuffRes.save.coins >= 0);
+
+  // Replayed rewardTxId rejected even with a brand-new token object
+  const replayedTxToken = createSingleUseAdUnlockToken('hint', 20, 'ad_unlock_tx_hint_1');
+  const replayedRes = executeAdUnlockedCoinTransaction(save, {
+    token: replayedTxToken,
+    expectedFeatureId: 'hint',
+    expectedCoinCost: 20,
+    reason: 'basic_hint',
+    usedTokenIds,
+    todayKey: today,
+  });
+  assert.equal(replayedRes.ok, false);
+  assert.equal(replayedRes.error, 'duplicate_tx');
+  assert.equal(replayedRes.save.coins, 30);
+
+  // Verify transaction ledger stays accurate after restart
+  const restored = hydratePlayerSave(JSON.parse(JSON.stringify(save)) as Partial<PlayerSaveData>);
+  assert.equal(restored.coins, 30);
+  assert.equal(restored.adsWatchedCount, 3);
+  assert.equal(restored.transactions.length, 1);
+  assert.equal(restored.transactions[0].balanceAfter, 30);
+});
+

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Compass, Home, RotateCcw, Star, Trophy } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Compass, Home, RotateCcw, Star, Trophy, Tv } from 'lucide-react';
 import {
   CompletionPhase,
   computeSyncedCoinDisplay,
@@ -9,6 +9,7 @@ import {
   getCompletionTimings,
   getPhaseOffsets,
 } from '../game/completionSequence';
+import { computeTripleCoinOffer } from '../game/monetizationConfig';
 import { ChapterThemeConfig } from '../game/types';
 import { soundEngine } from '../services/audio';
 import { Translations } from '../services/i18n';
@@ -34,6 +35,9 @@ interface VictoryCelebrationProps {
   nextChapterNumber?: number;
   nextChapterName?: string;
   nextChapterTheme?: ChapterThemeConfig;
+  tripleClaimed?: boolean;
+  tripleBonusGranted?: number;
+  onWatchTripleCoins?: () => void;
   onPhaseChange: (phase: CompletionPhase) => void;
   onCoinProgress: (displayedCoins: number, isCoinBump: boolean) => void;
   onNextLevel: () => void;
@@ -82,6 +86,9 @@ export const VictoryCelebration: React.FC<VictoryCelebrationProps> = ({
   nextChapterNumber,
   nextChapterName,
   nextChapterTheme,
+  tripleClaimed = false,
+  tripleBonusGranted = 0,
+  onWatchTripleCoins,
   onPhaseChange,
   onCoinProgress,
   onNextLevel,
@@ -89,6 +96,10 @@ export const VictoryCelebration: React.FC<VictoryCelebrationProps> = ({
   onHome,
 }) => {
   const totalCoinsEarned = coinsEarned + bonusCrystalCoins;
+  const tripleOffer = useMemo(
+    () => computeTripleCoinOffer(totalCoinsEarned),
+    [totalCoinsEarned]
+  );
   const blastPalette = useMemo(
     () =>
       chapterTheme
@@ -107,6 +118,50 @@ export const VictoryCelebration: React.FC<VictoryCelebrationProps> = ({
 
   const [revealedStars, setRevealedStars] = useState(0);
   const [coinTargetGlow, setCoinTargetGlow] = useState(false);
+  const [animatedLevelCoins, setAnimatedLevelCoins] = useState(totalCoinsEarned);
+  const [showTripleBurst, setShowTripleBurst] = useState(false);
+  const burstSoundPlayedRef = useRef(false);
+
+  // Sync displayed level coins when level changes or animate count-up after 3X reward grant
+  useEffect(() => {
+    if (tripleBonusGranted <= 0) {
+      setAnimatedLevelCoins(totalCoinsEarned);
+      setShowTripleBurst(false);
+      burstSoundPlayedRef.current = false;
+      return;
+    }
+
+    const target = totalCoinsEarned + tripleBonusGranted;
+    if (!burstSoundPlayedRef.current) {
+      burstSoundPlayedRef.current = true;
+      soundEngine.playRewardCollect();
+    }
+    setShowTripleBurst(true);
+
+    if (reducedMotion) {
+      setAnimatedLevelCoins(target);
+      return;
+    }
+
+    const start = performance.now();
+    const duration = 680;
+    let rafId = 0;
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setAnimatedLevelCoins(Math.round(totalCoinsEarned + tripleBonusGranted * eased));
+      if (progress < 1) {
+        rafId = requestAnimationFrame(step);
+      }
+    };
+    rafId = requestAnimationFrame(step);
+
+    const hideTimer = window.setTimeout(() => setShowTripleBurst(false), 1600);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(hideTimer);
+    };
+  }, [reducedMotion, totalCoinsEarned, tripleBonusGranted]);
 
   const blastCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const coinTargetGlowTimerRef = useRef<number | null>(null);
@@ -562,12 +617,40 @@ export const VictoryCelebration: React.FC<VictoryCelebrationProps> = ({
 
           {/* Reward & Performance Summary Cards */}
           <div className="mt-4 grid grid-cols-2 gap-3 text-left">
-            <div className="rounded-2xl p-3.5 bg-[#0A0C16] border border-amber-500/35">
-              <div className="text-[11px] text-slate-400">{t.coinsCollectedLabel}</div>
-              <div className="font-mono-num font-bold text-2xl text-amber-300 mt-0.5 flex items-center gap-1.5">
-                <RubiCoinIcon className="w-5 h-5" />
-                <span>+{totalCoinsEarned}</span>
+            <div
+              className={`relative rounded-2xl p-3.5 bg-[#0A0C16] border transition-colors ${
+                tripleBonusGranted > 0
+                  ? 'border-emerald-400/70 shadow-[0_0_24px_rgba(16,185,129,0.28)]'
+                  : 'border-amber-500/35'
+              }`}
+            >
+              <div className="text-[11px] text-slate-400 flex items-center justify-between gap-1">
+                <span>{t.coinsCollectedLabel}</span>
+                {tripleBonusGranted > 0 && (
+                  <span className="text-[10px] font-extrabold text-emerald-300 tracking-wide">
+                    3X
+                  </span>
+                )}
               </div>
+              <div
+                data-testid="victory-coins-total"
+                className={`font-mono-num font-bold text-2xl text-amber-300 mt-0.5 flex items-center gap-1.5 ${
+                  tripleBonusGranted > 0 && !reducedMotion ? 'animate-coin-multiply-pop' : ''
+                }`}
+              >
+                <RubiCoinIcon className="w-5 h-5" />
+                <span>+{animatedLevelCoins}</span>
+              </div>
+              {showTripleBurst && tripleBonusGranted > 0 && (
+                <div
+                  aria-live="polite"
+                  className={`pointer-events-none absolute -top-2 right-2 px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950 font-mono-num font-extrabold text-[11px] shadow-lg ${
+                    reducedMotion ? '' : 'animate-coin-bonus-float'
+                  }`}
+                >
+                  +{tripleBonusGranted}
+                </div>
+              )}
             </div>
 
             <div className="rounded-2xl p-3.5 bg-[#0A0C16] border border-slate-800">
@@ -631,8 +714,73 @@ export const VictoryCelebration: React.FC<VictoryCelebrationProps> = ({
             </div>
           )}
 
+          {/* FEATURE 1: Optional 3X Coin Reward Offer */}
+          {tripleOffer.eligible && (onWatchTripleCoins || tripleClaimed) && (
+            <div
+              data-testid="triple-coins-offer"
+              className={`mt-4 rounded-2xl p-3.5 border text-left transition-colors ${
+                tripleClaimed
+                  ? 'bg-emerald-950/35 border-emerald-500/40'
+                  : 'bg-gradient-to-br from-amber-500/15 via-[#181529] to-emerald-500/10 border-amber-400/50'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="font-display font-extrabold text-sm text-amber-300 tracking-wide">
+                    {tripleClaimed ? t.tripleCoinsSuccessTitle : t.tripleCoinsTitle}
+                  </div>
+                  <p className="text-[11px] text-slate-300 mt-0.5">
+                    {tripleClaimed ? t.tripleCoinsAlreadyClaimed : t.tripleCoinsSubtitle}
+                  </p>
+                </div>
+                <span className="px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/40 font-mono-num font-extrabold text-[11px] text-amber-300 shrink-0">
+                  3X
+                </span>
+              </div>
+
+              <div className="mt-2.5 grid grid-cols-3 gap-2 text-center font-mono-num">
+                <div className="rounded-xl py-1.5 px-1 bg-[#0A0C16]/80 border border-slate-800">
+                  <div className="text-[10px] text-slate-400">{t.tripleCoinsNormalLabel}</div>
+                  <div className="text-xs font-bold text-slate-100">+{tripleOffer.normalCoins}</div>
+                </div>
+                <div className="rounded-xl py-1.5 px-1 bg-[#0A0C16]/80 border border-amber-500/30">
+                  <div className="text-[10px] text-amber-300/80">{t.tripleCoinsBonusLabel}</div>
+                  <div className="text-xs font-bold text-amber-300">+{tripleOffer.bonusCoins}</div>
+                </div>
+                <div className="rounded-xl py-1.5 px-1 bg-[#0A0C16]/80 border border-emerald-500/35">
+                  <div className="text-[10px] text-emerald-300/80">{t.tripleCoinsTotalLabel}</div>
+                  <div className="text-xs font-extrabold text-emerald-300">
+                    +{tripleOffer.tripleTotalCoins}
+                  </div>
+                </div>
+              </div>
+
+              {tripleClaimed ? (
+                <div
+                  data-testid="triple-coins-claimed-badge"
+                  className="mt-3 min-h-[42px] px-3 py-2 rounded-xl bg-emerald-600/20 border border-emerald-400/40 text-emerald-200 font-bold text-xs flex items-center justify-center gap-1.5"
+                >
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>{t.tripleCoinsClaimed}</span>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="watch-ad-triple-coins-btn"
+                  onClick={onWatchTripleCoins}
+                  className={`relative overflow-hidden mt-3 w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 via-amber-400 to-emerald-400 hover:brightness-110 active:scale-[0.98] text-slate-950 font-display font-extrabold text-xs sm:text-sm tracking-wide shadow-[0_8px_24px_rgba(245,158,11,0.35)] flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                    reducedMotion ? '' : 'animate-triple-shine'
+                  }`}
+                >
+                  <Tv className="w-4 h-4 shrink-0" />
+                  <span>{t.watchAdTripleCoins}</span>
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Action Buttons: NEXT LEVEL / ENTER NEXT CHAPTER, REPLAY, HOME */}
-          <div className="mt-5 flex flex-col gap-3">
+          <div className="mt-4 flex flex-col gap-3">
             {hasNextLevel && (
               <button
                 type="button"

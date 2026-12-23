@@ -555,3 +555,325 @@ export function applyVerifiedPurchaseGrant(
     },
   };
 }
+
+// ---------------------------------------------------------------------------
+// FEATURE 1: Optional 3X Coin Reward (one claim per completed level)
+// ---------------------------------------------------------------------------
+
+export interface TripleCoinOfferBreakdown {
+  eligible: boolean;
+  normalCoins: number;
+  tripleTotalCoins: number;
+  bonusCoins: number;
+}
+
+export function getTripleRewardClaimKey(
+  levelId: number,
+  todayKey: string,
+  weekKey: string
+): string {
+  if (levelId === -1) return `triple_daily_${todayKey}`;
+  if (levelId === -2) return `triple_weekly_${weekKey}`;
+  if (levelId <= -101 && levelId >= -(100 + TOTAL_BONUS_VAULT_LEVELS)) {
+    return `triple_bonus_${Math.abs(levelId) - 100}`;
+  }
+  return `triple_level_${Math.max(1, Math.floor(levelId))}`;
+}
+
+export function hasClaimedTripleReward(
+  save: PlayerSaveData,
+  levelId: number,
+  todayKey: string,
+  weekKey: string
+): boolean {
+  const claimKey = getTripleRewardClaimKey(levelId, todayKey, weekKey);
+  return save.claimedRewardKeys.includes(claimKey);
+}
+
+/**
+ * Calculates the optional 3X reward breakdown strictly from THIS level's
+ * normal reward (never multiplying the player's existing wallet balance).
+ * Because the normal 1X reward is already credited on completion, watching the
+ * ad grants +2X bonus so total earned for this level equals exactly 3X.
+ */
+export function computeTripleCoinOffer(normalRewardCoins: number): TripleCoinOfferBreakdown {
+  const safeNormal =
+    typeof normalRewardCoins === 'number' && Number.isFinite(normalRewardCoins)
+      ? Math.max(0, Math.floor(normalRewardCoins))
+      : 0;
+  return {
+    eligible: safeNormal > 0,
+    normalCoins: safeNormal,
+    tripleTotalCoins: safeNormal * 3,
+    bonusCoins: safeNormal * 2,
+  };
+}
+
+function appendClaimedKeys(existing: string[], ...newKeys: string[]): string[] {
+  const clean = newKeys.filter((k) => k && k.trim().length > 0);
+  return Array.from(new Set([...existing, ...clean])).slice(-300);
+}
+
+export interface TripleCoinGrantResult {
+  ok: boolean;
+  save: PlayerSaveData;
+  error?: 'duplicate_tx' | 'already_claimed_level' | 'no_reward' | 'daily_limit_reached';
+  bonusCoinsGranted: number;
+  normalCoins: number;
+  tripleTotalCoins: number;
+  claimKey: string;
+}
+
+/**
+ * Pure, atomic state transition for verified 3X coin reward after a completed
+ * Rewarded Ad. Guarantees:
+ *  - Credits exactly 2X bonus on top of already-credited 1X normal reward (3X total)
+ *  - Never multiplies existing wallet balance
+ *  - Allows at most ONE 3X claim per level (persisted via claimedRewardKeys)
+ *  - Rejects replayed rewardTxIds and enforces daily rewarded ad limit
+ */
+export function applyVerifiedTripleCoinReward(
+  save: PlayerSaveData,
+  params: {
+    levelId: number;
+    normalRewardCoins: number;
+    todayKey: string;
+    weekKey: string;
+    rewardTxId: string;
+  }
+): TripleCoinGrantResult {
+  const claimKey = getTripleRewardClaimKey(params.levelId, params.todayKey, params.weekKey);
+  const offer = computeTripleCoinOffer(params.normalRewardCoins);
+
+  if (!offer.eligible) {
+    return {
+      ok: false,
+      save,
+      error: 'no_reward',
+      bonusCoinsGranted: 0,
+      normalCoins: offer.normalCoins,
+      tripleTotalCoins: 0,
+      claimKey,
+    };
+  }
+
+  if (!params.rewardTxId || !params.rewardTxId.trim()) {
+    return {
+      ok: false,
+      save,
+      error: 'duplicate_tx',
+      bonusCoinsGranted: 0,
+      normalCoins: offer.normalCoins,
+      tripleTotalCoins: offer.tripleTotalCoins,
+      claimKey,
+    };
+  }
+
+  if (save.claimedRewardKeys.includes(claimKey)) {
+    return {
+      ok: false,
+      save,
+      error: 'already_claimed_level',
+      bonusCoinsGranted: 0,
+      normalCoins: offer.normalCoins,
+      tripleTotalCoins: offer.tripleTotalCoins,
+      claimKey,
+    };
+  }
+
+  const trimmedTx = params.rewardTxId.trim();
+  if (save.claimedRewardKeys.includes(trimmedTx)) {
+    return {
+      ok: false,
+      save,
+      error: 'duplicate_tx',
+      bonusCoinsGranted: 0,
+      normalCoins: offer.normalCoins,
+      tripleTotalCoins: offer.tripleTotalCoins,
+      claimKey,
+    };
+  }
+
+  const usedToday = save.adDailyDate === params.todayKey ? save.adDailyCount : 0;
+  if (usedToday >= REWARD_CONFIG.dailyRewardedAdLimit) {
+    return {
+      ok: false,
+      save,
+      error: 'daily_limit_reached',
+      bonusCoinsGranted: 0,
+      normalCoins: offer.normalCoins,
+      tripleTotalCoins: offer.tripleTotalCoins,
+      claimKey,
+    };
+  }
+
+  const nextCoins = save.coins + offer.bonusCoins;
+  const tx = {
+    id: `tx_3x_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    delta: offer.bonusCoins,
+    reason: `triple_coin_bonus_${claimKey.replace(/^triple_/, '')}`,
+    category: 'ad_reward' as const,
+    balanceAfter: nextCoins,
+    timestamp: Date.now(),
+  };
+
+  return {
+    ok: true,
+    bonusCoinsGranted: offer.bonusCoins,
+    normalCoins: offer.normalCoins,
+    tripleTotalCoins: offer.tripleTotalCoins,
+    claimKey,
+    save: {
+      ...save,
+      coins: nextCoins,
+      adsWatchedCount: save.adsWatchedCount + 1,
+      adDailyDate: params.todayKey,
+      adDailyCount: usedToday + 1,
+      claimedRewardKeys: appendClaimedKeys(save.claimedRewardKeys, claimKey, trimmedTx),
+      transactions: [tx, ...save.transactions].slice(0, 100),
+      updatedAt: Date.now(),
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// FEATURE 2: One-Time Rewarded Ad Unlock Before Spending Coins / Utilities
+// ---------------------------------------------------------------------------
+
+export type CoinSpendFeatureId =
+  | 'hint'
+  | 'reset'
+  | 'review'
+  | 'reveal_pair'
+  | 'extra_moves'
+  | 'buy_booster_hint'
+  | 'buy_booster_undo'
+  | 'buy_booster_shuffle'
+  | 'buy_booster_extraMoves'
+  | 'buy_level_key';
+
+export interface CoinSpendUnlockToken {
+  tokenId: string;
+  featureId: CoinSpendFeatureId;
+  coinCost: number;
+  rewardTxId: string;
+  consumed: boolean;
+  createdAt: number;
+}
+
+export function createSingleUseAdUnlockToken(
+  featureId: CoinSpendFeatureId,
+  coinCost: number,
+  rewardTxId: string
+): CoinSpendUnlockToken | null {
+  const cleanTx = rewardTxId?.trim();
+  if (!cleanTx) return null;
+  if (!Number.isFinite(coinCost) || coinCost < 0 || Math.floor(coinCost) !== coinCost) {
+    return null;
+  }
+  return {
+    tokenId: `adunlock_${featureId}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    featureId,
+    coinCost,
+    rewardTxId: cleanTx,
+    consumed: false,
+    createdAt: Date.now(),
+  };
+}
+
+export interface AdUnlockedCoinTxResult {
+  ok: boolean;
+  save: PlayerSaveData;
+  deductedCoins: number;
+  consumedTokenId?: string;
+  error?:
+    | 'token_missing'
+    | 'token_already_used'
+    | 'feature_mismatch'
+    | 'cost_mismatch'
+    | 'duplicate_tx'
+    | 'daily_limit_reached'
+    | 'insufficient_coins';
+}
+
+/**
+ * Atomically verifies a single-use AdMob unlock token, ensures it cannot be
+ * reused for another action or transaction, prevents negative balances, deducts
+ * the exact preserved coin price (if > 0), logs the wallet transaction, and
+ * records the ad completion.
+ */
+export function executeAdUnlockedCoinTransaction(
+  save: PlayerSaveData,
+  params: {
+    token: CoinSpendUnlockToken | null | undefined;
+    expectedFeatureId: CoinSpendFeatureId;
+    expectedCoinCost: number;
+    reason: string;
+    usedTokenIds: Set<string>;
+    todayKey: string;
+  }
+): AdUnlockedCoinTxResult {
+  const { token, expectedFeatureId, expectedCoinCost, reason, usedTokenIds, todayKey } = params;
+
+  if (!token) {
+    return { ok: false, save, deductedCoins: 0, error: 'token_missing' };
+  }
+  if (token.consumed || usedTokenIds.has(token.tokenId)) {
+    return { ok: false, save, deductedCoins: 0, error: 'token_already_used' };
+  }
+  if (token.featureId !== expectedFeatureId) {
+    return { ok: false, save, deductedCoins: 0, error: 'feature_mismatch' };
+  }
+  if (token.coinCost !== expectedCoinCost || expectedCoinCost < 0) {
+    return { ok: false, save, deductedCoins: 0, error: 'cost_mismatch' };
+  }
+  if (save.claimedRewardKeys.includes(token.rewardTxId)) {
+    return { ok: false, save, deductedCoins: 0, error: 'duplicate_tx' };
+  }
+
+  const usedToday = save.adDailyDate === todayKey ? save.adDailyCount : 0;
+  if (usedToday >= REWARD_CONFIG.dailyRewardedAdLimit) {
+    return { ok: false, save, deductedCoins: 0, error: 'daily_limit_reached' };
+  }
+
+  if (expectedCoinCost > 0 && save.coins < expectedCoinCost) {
+    return { ok: false, save, deductedCoins: 0, error: 'insufficient_coins' };
+  }
+
+  // Mark token consumed immediately before mutating balances to prevent double-spend
+  token.consumed = true;
+  usedTokenIds.add(token.tokenId);
+
+  const nextCoins = save.coins - expectedCoinCost;
+  const nextTransactions =
+    expectedCoinCost > 0
+      ? [
+          {
+            id: `tx_spend_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            delta: -expectedCoinCost,
+            reason,
+            category: 'store' as const,
+            balanceAfter: nextCoins,
+            timestamp: Date.now(),
+          },
+          ...save.transactions,
+        ].slice(0, 100)
+      : save.transactions;
+
+  return {
+    ok: true,
+    deductedCoins: expectedCoinCost,
+    consumedTokenId: token.tokenId,
+    save: {
+      ...save,
+      coins: nextCoins,
+      adsWatchedCount: save.adsWatchedCount + 1,
+      adDailyDate: todayKey,
+      adDailyCount: usedToday + 1,
+      claimedRewardKeys: appendClaimedKeys(save.claimedRewardKeys, token.rewardTxId),
+      transactions: nextTransactions,
+      updatedAt: Date.now(),
+    },
+  };
+}
+

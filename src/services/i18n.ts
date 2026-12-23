@@ -191,6 +191,28 @@ export interface Translations {
   adSponsorTitle: string;
   adClaimReward: string;
   adCloseEarly: string;
+  tripleCoinsTitle: string;
+  tripleCoinsSubtitle: string;
+  tripleCoinsNormalLabel: string;
+  tripleCoinsBonusLabel: string;
+  tripleCoinsTotalLabel: string;
+  watchAdTripleCoins: string;
+  tripleCoinsClaimed: string;
+  tripleCoinsAlreadyClaimed: string;
+  tripleCoinsSuccessTitle: string;
+  unlockSpendTitle: string;
+  unlockSpendSubtitle: string;
+  unlockSpendCostLabel: string;
+  unlockSpendBalanceLabel: string;
+  unlockSpendFreeNote: string;
+  watchAdUnlockBtn: string;
+  unlockSpendOneTimeNote: string;
+  unlockSpendInsufficient: string;
+  unlockSpendSuccess: string;
+  reviewUtilityLabel: string;
+  resetUtilityLabel: string;
+  nothingToReset: string;
+  nothingToReview: string;
   interstitialTitle: string;
   interstitialContinue: string;
   playerNickname: string;
@@ -474,6 +496,28 @@ const EN: Translations = {
   adSponsorTitle: 'Google AdMob Rewarded Ad',
   adClaimReward: 'Claim Reward',
   adCloseEarly: 'Close',
+  tripleCoinsTitle: 'TRIPLE YOUR COINS!',
+  tripleCoinsSubtitle: 'Watch an Ad and get 3X Coins!',
+  tripleCoinsNormalLabel: 'Normal',
+  tripleCoinsBonusLabel: 'Bonus',
+  tripleCoinsTotalLabel: '3X Total',
+  watchAdTripleCoins: 'WATCH AD – GET 3X COINS',
+  tripleCoinsClaimed: '3X REWARD CLAIMED!',
+  tripleCoinsAlreadyClaimed: '3X reward already claimed for this level.',
+  tripleCoinsSuccessTitle: '3X Coins Unlocked!',
+  unlockSpendTitle: 'Unlock with Rewarded Ad',
+  unlockSpendSubtitle: 'Watch one quick ad to unlock this single transaction.',
+  unlockSpendCostLabel: 'Required Coins',
+  unlockSpendBalanceLabel: 'Your Balance',
+  unlockSpendFreeNote: '0 Coins (Free Utility)',
+  watchAdUnlockBtn: 'WATCH AD & UNLOCK',
+  unlockSpendOneTimeNote: 'One completed ad unlocks this single action only. Coins are deducted only after the ad finishes.',
+  unlockSpendInsufficient: 'Not enough RUBI COINS for this feature. Earn more coins first.',
+  unlockSpendSuccess: 'Unlocked! Transaction completed.',
+  reviewUtilityLabel: 'Review & Clear Errors',
+  resetUtilityLabel: 'Reset Board',
+  nothingToReset: 'Board is already empty — nothing to reset.',
+  nothingToReview: 'Draw a path first to review and clear errors.',
   interstitialTitle: 'Crystal Intermission',
   interstitialContinue: 'Continue Mining',
   playerNickname: 'Player Nickname',
@@ -783,6 +827,28 @@ const TA: Translations = {
   adSponsorTitle: 'Google AdMob பரிசு விளம்பரம்',
   adClaimReward: 'பரிசு பெறுக',
   adCloseEarly: 'மூடு',
+  tripleCoinsTitle: 'உங்கள் காயின்களை 3 மடங்காக்குங்கள்!',
+  tripleCoinsSubtitle: 'விளம்பரம் பார்த்து 3X காயின்கள் பெறுங்கள்!',
+  tripleCoinsNormalLabel: 'சாதாரணம்',
+  tripleCoinsBonusLabel: 'போனஸ்',
+  tripleCoinsTotalLabel: '3X மொத்தம்',
+  watchAdTripleCoins: 'விளம்பரம் பார் – 3X காயின்கள்',
+  tripleCoinsClaimed: '3X பரிசு பெறப்பட்டது!',
+  tripleCoinsAlreadyClaimed: 'இந்த நிலைக்கான 3X பரிசு ஏற்கனவே பெறப்பட்டது.',
+  tripleCoinsSuccessTitle: '3X காயின்கள் திறக்கப்பட்டது!',
+  unlockSpendTitle: 'விளம்பரம் பார்த்துத் திறக்கவும்',
+  unlockSpendSubtitle: 'இந்த ஒரு செயல்பாட்டைத் திறக்க ஒரு சிறிய விளம்பரம் பார்க்கவும்.',
+  unlockSpendCostLabel: 'தேவையான காயின்கள்',
+  unlockSpendBalanceLabel: 'உங்கள் இருப்பு',
+  unlockSpendFreeNote: '0 காயின்கள் (இலவசம்)',
+  watchAdUnlockBtn: 'விளம்பரம் பார் & திற',
+  unlockSpendOneTimeNote: 'ஒரு முழு விளம்பரம் இந்த ஒரு செயல்பாட்டை மட்டுமே திறக்கும். விளம்பரம் முடிந்த பிறகே காயின்கள் கழிக்கப்படும்.',
+  unlockSpendInsufficient: 'போதுமான ரூபி காயின்கள் இல்லை. முதலில் காயின்கள் சேர்க்கவும்.',
+  unlockSpendSuccess: 'திறக்கப்பட்டது! செயல்பாடு முடிந்தது.',
+  reviewUtilityLabel: 'ஆய்வு & தவறு நீக்கு',
+  resetUtilityLabel: 'பலகையை அழி',
+  nothingToReset: 'பலகை ஏற்கனவே காலியாக உள்ளது.',
+  nothingToReview: 'ஆய்வு செய்ய முதலில் ஒரு பாதையை வரையவும்.',
   interstitialTitle: 'படிக இடைவேளை',
   interstitialContinue: 'தொடரவும்',
   playerNickname: 'வீரர் பெயர்',

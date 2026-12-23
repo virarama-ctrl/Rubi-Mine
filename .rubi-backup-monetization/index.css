@@ -1,0 +1,276 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Outfit', 'Noto Sans Tamil', sans-serif;
+    --font-sans: 'Plus Jakarta Sans', 'Noto Sans Tamil', sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: #090A12;
+    color: #F1F5F9;
+    overscroll-behavior-y: contain;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes pulseGlow {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes shimmerSweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes rubiCenterCrystalIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.18) rotate(-28deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.16) rotate(6deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1.04) rotate(0deg);
+  }
+}
+
+@keyframes rubiShockwaveExpand {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.25);
+  }
+  70% {
+    opacity: 0.55;
+    transform: scale(2.2);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.9);
+  }
+}
+
+@keyframes rubiStarPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.25) rotate(-18deg);
+  }
+  68% {
+    opacity: 1;
+    transform: scale(1.24) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes rubiCoinPop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes rubiPanelReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-float-slow {
+  animation: floatSlow 4s ease-in-out infinite;
+}
+
+.animate-pulse-glow {
+  animation: pulseGlow 2.4s ease-in-out infinite;
+}
+
+.animate-rubi-crystal-in {
+  animation: rubiCenterCrystalIn 680ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-rubi-shockwave {
+  animation: rubiShockwaveExpand 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-rubi-star-pop {
+  animation: rubiStarPop 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-rubi-coin-pop {
+  animation: rubiCoinPop 180ms ease-out;
+}
+
+.animate-rubi-panel-reveal {
+  animation: rubiPanelReveal 360ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes chapterParticleRise {
+  0% {
+    transform: translate3d(0, 14px, 0) scale(0.8);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.55;
+  }
+  80% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate3d(10px, -46px, 0) scale(1.1);
+    opacity: 0;
+  }
+}
+
+@keyframes chapterParticleFall {
+  0% {
+    transform: translate3d(-8px, -24px, 0) scale(0.85);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.55;
+  }
+  80% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate3d(12px, 42px, 0) scale(1);
+    opacity: 0;
+  }
+}
+
+@keyframes chapterEntranceFade {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -14px, 0) scale(0.96);
+  }
+  16% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  82% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.98);
+  }
+}
+
+@keyframes obstacleShatterPop {
+  0% {
+    opacity: 1;
+    transform: scale(0.6);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.45);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+
+.chapter-particle-rise {
+  animation: chapterParticleRise 8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.chapter-particle-fall {
+  animation: chapterParticleFall 8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.chapter-entrance-banner {
+  animation: chapterEntranceFade 2.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-obstacle-shatter {
+  animation: obstacleShatterPop 580ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float-slow,
+  .animate-pulse-glow,
+  .animate-rubi-crystal-in,
+  .animate-rubi-shockwave,
+  .animate-rubi-star-pop,
+  .animate-rubi-coin-pop,
+  .animate-rubi-panel-reveal,
+  .chapter-particle-rise,
+  .chapter-particle-fall,
+  .chapter-entrance-banner,
+  .animate-obstacle-shatter {
+    animation: none !important;
+  }
+}
+
+/* Custom sleek scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(15, 17, 30, 0.6);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
+}

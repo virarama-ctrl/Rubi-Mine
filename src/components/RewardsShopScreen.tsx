@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import {
   BOARD_THEMES,
+  CoinSpendFeatureId,
   CURRENCY_POLICY,
   PLAY_BILLING_CATALOG,
   REWARD_CONFIG,
@@ -54,8 +55,14 @@ interface RewardsShopScreenProps {
   billingBusyProductId: string | null;
   restoringPurchases: boolean;
   onWatchRewardedTrack: (track: RewardedAdTrack) => void;
-  onBuyBooster: (booster: BoosterType, price: number) => boolean;
-  onBuyLevelKeyWithCoins: () => boolean;
+  onRequestAdUnlockedPurchase: (params: {
+    featureId: CoinSpendFeatureId;
+    featureName: string;
+    coinCost: number;
+    reason: string;
+    grantType: 'booster' | 'key';
+    boosterKey?: BoosterType;
+  }) => void;
   onPurchasePlayProduct: (productId: string) => void;
   onRestorePurchases: () => void;
   onSelectTheme: (themeId: BoardThemeId) => void;
@@ -75,8 +82,7 @@ export const RewardsShopScreen: React.FC<RewardsShopScreenProps> = ({
   billingBusyProductId,
   restoringPurchases,
   onWatchRewardedTrack,
-  onBuyBooster,
-  onBuyLevelKeyWithCoins,
+  onRequestAdUnlockedPurchase,
   onPurchasePlayProduct,
   onRestorePurchases,
   onSelectTheme,
@@ -125,45 +131,30 @@ export const RewardsShopScreen: React.FC<RewardsShopScreenProps> = ({
   ];
 
   const handleBuyBoosterClick = (key: BoosterType, name: string, price: number) => {
-    const ok = onBuyBooster(key, price);
-    if (ok) {
-      onNotifyPopup({
-        code: `buy_${key}_ok`,
-        type: 'success',
-        title: t.validationTitles.rewardGranted,
-        message: `${name} +1`,
-        force: true,
-      });
-    } else {
-      onNotifyPopup({
-        code: 'insufficient_coins',
-        type: 'warning',
-        title: t.validationTitles.warning,
-        message: t.insufficientCoins,
-        force: true,
-      });
-    }
+    const featureMap: Record<BoosterType, CoinSpendFeatureId> = {
+      hint: 'buy_booster_hint',
+      undo: 'buy_booster_undo',
+      shuffle: 'buy_booster_shuffle',
+      extraMoves: 'buy_booster_extraMoves',
+    };
+    onRequestAdUnlockedPurchase({
+      featureId: featureMap[key],
+      featureName: name,
+      coinCost: price,
+      reason: `buy_booster_${key}`,
+      grantType: 'booster',
+      boosterKey: key,
+    });
   };
 
   const handleBuyKeyClick = () => {
-    const ok = onBuyLevelKeyWithCoins();
-    if (ok) {
-      onNotifyPopup({
-        code: 'buy_key_ok',
-        type: 'success',
-        title: t.validationTitles.rewardGranted,
-        message: `${t.levelKeys} +1`,
-        force: true,
-      });
-    } else {
-      onNotifyPopup({
-        code: 'insufficient_coins',
-        type: 'warning',
-        title: t.validationTitles.warning,
-        message: t.insufficientCoins,
-        force: true,
-      });
-    }
+    onRequestAdUnlockedPurchase({
+      featureId: 'buy_level_key',
+      featureName: t.levelKeys,
+      coinCost: REWARD_CONFIG.levelKeyCoinPrice,
+      reason: 'buy_level_key',
+      grantType: 'key',
+    });
   };
 
   const formatTxReason = (reason: string) =>

@@ -4,7 +4,11 @@ import { Loader2 } from 'lucide-react';
 import { AdminNotificationConsole } from './components/AdminNotificationConsole';
 import { DailyRewardsScreen } from './components/DailyRewardsScreen';
 import { FeedbackModal } from './components/FeedbackModal';
-import { HowToPlayModal, RewardedAdDisclosureModal } from './components/GameModals';
+import {
+  CoinSpendAdUnlockModal,
+  HowToPlayModal,
+  RewardedAdDisclosureModal,
+} from './components/GameModals';
 import { GameplayScreen } from './components/GameplayScreen';
 import { GoogleSignInScreen } from './components/GoogleSignInScreen';
 import { LevelMapScreen } from './components/LevelMapScreen';
@@ -29,8 +33,14 @@ import {
 import {
   applyVerifiedPurchaseGrant,
   applyVerifiedRewardedAdCompletion,
+  applyVerifiedTripleCoinReward,
   BOARD_THEMES,
+  CoinSpendFeatureId,
+  computeTripleCoinOffer,
+  createSingleUseAdUnlockToken,
+  executeAdUnlockedCoinTransaction,
   getRemainingDailyAds,
+  hasClaimedTripleReward,
   REWARD_CONFIG,
   TOTAL_BONUS_VAULT_LEVELS,
   TOTAL_CAMPAIGN_LEVELS,
@@ -90,10 +100,24 @@ import {
 } from './services/validation';
 
 interface ActiveAdSession {
+  kind: 'track' | 'triple_coins';
   track: RewardedAdTrack;
   rewardLabel: string;
   rewardDetail: string;
   onGranted?: () => void;
+  levelId?: number;
+  normalRewardCoins?: number;
+  onTripleGranted?: (bonusCoins: number) => void;
+}
+
+interface ActiveCoinSpendUnlockSession {
+  featureId: CoinSpendFeatureId;
+  featureName: string;
+  coinCost: number;
+  reason: string;
+  onExecute?: () => void;
+  grantType?: 'booster' | 'key';
+  boosterKey?: BoosterType;
 }
 
 function detectAdminRoute(): boolean {
@@ -151,6 +175,10 @@ export default function App() {
   const [activeAd, setActiveAd] = useState<ActiveAdSession | null>(null);
   const [adLifecycleState, setAdLifecycleState] = useState<AdLifecycleState>('idle');
   const [adErrorMessage, setAdErrorMessage] = useState<string | null>(null);
+  const [activeUnlockRequest, setActiveUnlockRequest] =
+    useState<ActiveCoinSpendUnlockSession | null>(null);
+  const [unlockAdState, setUnlockAdState] = useState<AdLifecycleState>('idle');
+  const [unlockAdError, setUnlockAdError] = useState<string | null>(null);
   const [livePrices, setLivePrices] = useState<Record<string, PlayProductDetails>>({});
   const [billingBusyProductId, setBillingBusyProductId] = useState<string | null>(null);
   const [restoringPurchases, setRestoringPurchases] = useState(false);
@@ -167,6 +195,9 @@ export default function App() {
   const nextLevelBusyRef = useRef(false);
   const authSubmittingRef = useRef(false);
   const authEpochRef = useRef(0);
+  const usedUnlockTokenIdsRef = useRef<Set<string>>(new Set());
+  const tripleBusyRef = useRef(false);
+  const unlockBusyRef = useRef(false);
   const pendingDeepLinkRef = useRef<GameScreen | null>(detectInitialDeepLinkScreen());
   const saveRef = useRef<PlayerSaveData>(save);
   saveRef.current = save;
@@ -273,6 +304,12 @@ export default function App() {
     setActiveAd(null);
     setAdLifecycleState('idle');
     setAdErrorMessage(null);
+    setActiveUnlockRequest(null);
+    setUnlockAdState('idle');
+    setUnlockAdError(null);
+    usedUnlockTokenIdsRef.current.clear();
+    tripleBusyRef.current = false;
+    unlockBusyRef.current = false;
     setShowFeedbackModal(false);
     setShowPermissionModal(false);
     setShowHowToPlay(false);
@@ -758,7 +795,7 @@ export default function App() {
 
       setAdLifecycleState('idle');
       setAdErrorMessage(null);
-      setActiveAd({ track, rewardLabel, rewardDetail, onGranted });
+      setActiveAd({ kind: 'track', track, rewardLabel, rewardDetail, onGranted });
     },
     [
       pushValidationPopup,
@@ -777,74 +814,357 @@ export default function App() {
     ]
   );
 
+  // FEATURE 1: Optional 3X Coin Reward opt-in flow (reuses existing AdMob Disclosure modal & adService)
+  const handleRequestTripleCoins = useCallback(
+    (levelId: number, normalRewardCoins: number, onGranted: (bonusCoins: number) => void) => {
+      if (hasClaimedTripleReward(saveRef.current, levelId, todayKey, weekKey)) {
+        soundEngine.playInvalid();
+        pushValidationPopup({
+          code: 'triple_already_claimed',
+          type: 'warning',
+          title: t.tripleCoinsTitle,
+          message: t.tripleCoinsAlreadyClaimed,
+        });
+        return;
+      }
+
+      const offer = computeTripleCoinOffer(normalRewardCoins);
+      if (!offer.eligible) return;
+
+      if (!adService.isOnline()) {
+        soundEngine.playInvalid();
+        pushValidationPopup({
+          code: 'ad_offline',
+          type: 'error',
+          title: t.validationTitles.networkError,
+          message: t.adFailedOffline,
+        });
+        return;
+      }
+
+      const remaining = getRemainingDailyAds(saveRef.current, todayKey);
+      if (remaining <= 0) {
+        soundEngine.playInvalid();
+        pushValidationPopup({
+          code: 'ad_daily_limit',
+          type: 'warning',
+          title: t.validationTitles.warning,
+          message: t.adDailyCapReached,
+        });
+        return;
+      }
+
+      setAdLifecycleState('idle');
+      setAdErrorMessage(null);
+      setActiveAd({
+        kind: 'triple_coins',
+        track: 'coins',
+        rewardLabel: t.tripleCoinsTitle,
+        rewardDetail: `+${offer.bonusCoins} ${t.coins} (${offer.normalCoins} → ${offer.tripleTotalCoins})`,
+        levelId,
+        normalRewardCoins: offer.normalCoins,
+        onTripleGranted: onGranted,
+      });
+    },
+    [
+      pushValidationPopup,
+      t.adDailyCapReached,
+      t.adFailedOffline,
+      t.coins,
+      t.tripleCoinsAlreadyClaimed,
+      t.tripleCoinsTitle,
+      t.validationTitles.networkError,
+      t.validationTitles.warning,
+      todayKey,
+      weekKey,
+    ]
+  );
+
+  // FEATURE 2: Single-use Rewarded Ad unlock request before coin spends / utilities
+  const handleRequestCoinSpendUnlock = useCallback(
+    (session: ActiveCoinSpendUnlockSession) => {
+      if (!adService.isOnline()) {
+        soundEngine.playInvalid();
+        pushValidationPopup({
+          code: 'ad_offline',
+          type: 'error',
+          title: t.validationTitles.networkError,
+          message: t.adFailedOffline,
+        });
+        return;
+      }
+      setUnlockAdState('idle');
+      setUnlockAdError(null);
+      setActiveUnlockRequest(session);
+    },
+    [pushValidationPopup, t.adFailedOffline, t.validationTitles.networkError]
+  );
+
   // Execute real native AdMob rewarded ad bridge when available on Android
   const handleStartNativeRewardedAd = useCallback(async () => {
-    if (!activeAd) return;
+    if (!activeAd || tripleBusyRef.current) return;
+    tripleBusyRef.current = true;
     setAdErrorMessage(null);
 
-    // Prefer dedicated Rewarded Interstitial Ad format when supported by the native Android bridge
-    const outcome = adService.isRewardedInterstitialSupported()
-      ? await adService.requestRewardedInterstitialAd(activeAd.track, (state) => {
-          setAdLifecycleState(state);
-        })
-      : await adService.requestRewardedAd(activeAd.track, (state) => {
-          setAdLifecycleState(state);
-        });
+    try {
+      // Prefer dedicated Rewarded Interstitial Ad format when supported by the native Android bridge
+      const outcome = adService.isRewardedInterstitialSupported()
+        ? await adService.requestRewardedInterstitialAd(activeAd.track, (state) => {
+            setAdLifecycleState(state);
+          })
+        : await adService.requestRewardedAd(activeAd.track, (state) => {
+            setAdLifecycleState(state);
+          });
 
-    if (outcome.earnedReward && outcome.rewardTxId) {
-      const grant = applyVerifiedRewardedAdCompletion(
-        saveRef.current,
-        activeAd.track,
-        todayKey,
-        outcome.rewardTxId
-      );
-
-      if (grant.ok) {
-        commitSave(grant.save);
-        soundEngine.playRewardCollect();
-        analytics.track('rewarded_ad_completed', {
-          track: activeAd.track,
-          coins: grant.grantedCoins,
-          hints: grant.grantedHints,
-          keys: grant.grantedKeys,
-        });
-        const cb = activeAd.onGranted;
-        setActiveAd(null);
-        if (grant.grantedHints > 0 || grant.grantedExtraMoves) {
-          cb?.();
+      if (outcome.earnedReward && outcome.rewardTxId) {
+        if (activeAd.kind === 'triple_coins' && typeof activeAd.levelId === 'number') {
+          const tripleGrant = applyVerifiedTripleCoinReward(saveRef.current, {
+            levelId: activeAd.levelId,
+            normalRewardCoins: activeAd.normalRewardCoins ?? 0,
+            todayKey,
+            weekKey,
+            rewardTxId: outcome.rewardTxId,
+          });
+          if (tripleGrant.ok) {
+            commitSave(tripleGrant.save);
+            soundEngine.playRewardCollect();
+            analytics.track('rewarded_ad_completed', {
+              track: 'triple_coins',
+              levelId: activeAd.levelId,
+              bonusCoins: tripleGrant.bonusCoinsGranted,
+              tripleTotal: tripleGrant.tripleTotalCoins,
+            });
+            const onTriple = activeAd.onTripleGranted;
+            setActiveAd(null);
+            setAdLifecycleState('idle');
+            onTriple?.(tripleGrant.bonusCoinsGranted);
+            pushValidationPopup({
+              code: `triple_coins_ok_${activeAd.levelId}`,
+              type: 'success',
+              title: t.tripleCoinsSuccessTitle,
+              message: `+${tripleGrant.bonusCoinsGranted} ${t.coins} (${tripleGrant.normalCoins} → ${tripleGrant.tripleTotalCoins})`,
+              force: true,
+            });
+          } else {
+            setActiveAd(null);
+            setAdLifecycleState('idle');
+            pushValidationPopup({
+              code: 'triple_already_claimed',
+              type: 'warning',
+              title: t.tripleCoinsTitle,
+              message:
+                tripleGrant.error === 'daily_limit_reached'
+                  ? t.adDailyCapReached
+                  : t.tripleCoinsAlreadyClaimed,
+            });
+          }
+          return;
         }
-        pushValidationPopup({
-          code: 'ad_reward_granted',
-          type: 'success',
-          title: t.validationTitles.rewardGranted,
-          message: t.adRewardSuccess,
-          force: true,
-        });
+
+        const grant = applyVerifiedRewardedAdCompletion(
+          saveRef.current,
+          activeAd.track,
+          todayKey,
+          outcome.rewardTxId
+        );
+
+        if (grant.ok) {
+          commitSave(grant.save);
+          soundEngine.playRewardCollect();
+          analytics.track('rewarded_ad_completed', {
+            track: activeAd.track,
+            coins: grant.grantedCoins,
+            hints: grant.grantedHints,
+            keys: grant.grantedKeys,
+          });
+          const cb = activeAd.onGranted;
+          setActiveAd(null);
+          setAdLifecycleState('idle');
+          if (grant.grantedHints > 0 || grant.grantedExtraMoves) {
+            cb?.();
+          }
+          pushValidationPopup({
+            code: 'ad_reward_granted',
+            type: 'success',
+            title: t.validationTitles.rewardGranted,
+            message: t.adRewardSuccess,
+            force: true,
+          });
+        }
+        return;
       }
-      return;
-    }
 
-    if (outcome.reason === 'dismissed_early') {
-      setActiveAd(null);
-      soundEngine.playInvalid();
-      pushValidationPopup({
-        code: 'ad_cancelled',
-        type: 'warning',
-        title: t.validationTitles.warning,
-        message: t.adCancelled,
-      });
-      return;
-    }
+      if (outcome.reason === 'dismissed_early') {
+        setActiveAd(null);
+        setAdLifecycleState('idle');
+        soundEngine.playInvalid();
+        pushValidationPopup({
+          code: 'ad_cancelled',
+          type: 'warning',
+          title: t.validationTitles.warning,
+          message: t.adCancelled,
+        });
+        return;
+      }
 
-    setAdErrorMessage(outcome.errorMessage || t.adFailedOffline);
+      setAdErrorMessage(outcome.errorMessage || t.adFailedOffline);
+    } finally {
+      tripleBusyRef.current = false;
+    }
   }, [
     activeAd,
     commitSave,
     pushValidationPopup,
     t.adCancelled,
+    t.adDailyCapReached,
     t.adFailedOffline,
     t.adRewardSuccess,
+    t.coins,
+    t.tripleCoinsAlreadyClaimed,
+    t.tripleCoinsSuccessTitle,
+    t.tripleCoinsTitle,
     t.validationTitles.rewardGranted,
+    t.validationTitles.warning,
+    todayKey,
+    weekKey,
+  ]);
+
+  // Execute real native AdMob rewarded ad to mint a single-use coin-spend unlock token
+  const handleStartCoinSpendUnlockAd = useCallback(async () => {
+    const req = activeUnlockRequest;
+    if (!req || unlockBusyRef.current) return;
+
+    if (!adService.isOnline()) {
+      setUnlockAdError(t.adFailedOffline);
+      return;
+    }
+    if (getRemainingDailyAds(saveRef.current, todayKey) <= 0) {
+      setUnlockAdError(t.adDailyCapReached);
+      return;
+    }
+    if (req.coinCost > 0 && saveRef.current.coins < req.coinCost) {
+      setUnlockAdError(t.unlockSpendInsufficient);
+      return;
+    }
+
+    unlockBusyRef.current = true;
+    setUnlockAdError(null);
+
+    try {
+      const trackForAd: RewardedAdTrack =
+        req.featureId === 'extra_moves' ? 'extra_moves' : 'hint';
+      const outcome = adService.isRewardedInterstitialSupported()
+        ? await adService.requestRewardedInterstitialAd(trackForAd, (state) => {
+            setUnlockAdState(state);
+          })
+        : await adService.requestRewardedAd(trackForAd, (state) => {
+            setUnlockAdState(state);
+          });
+
+      if (outcome.earnedReward && outcome.rewardTxId) {
+        const token = createSingleUseAdUnlockToken(
+          req.featureId,
+          req.coinCost,
+          outcome.rewardTxId
+        );
+        const txResult = executeAdUnlockedCoinTransaction(saveRef.current, {
+          token,
+          expectedFeatureId: req.featureId,
+          expectedCoinCost: req.coinCost,
+          reason: req.reason,
+          usedTokenIds: usedUnlockTokenIdsRef.current,
+          todayKey,
+        });
+
+        if (!txResult.ok) {
+          setUnlockAdState('idle');
+          const msg =
+            txResult.error === 'insufficient_coins'
+              ? t.unlockSpendInsufficient
+              : txResult.error === 'daily_limit_reached'
+              ? t.adDailyCapReached
+              : t.adFailedOffline;
+          setUnlockAdError(msg);
+          return;
+        }
+
+        // Apply atomic item grant (booster / level key) in the exact same save commit
+        let nextSave = txResult.save;
+        if (req.grantType === 'booster' && req.boosterKey) {
+          nextSave = {
+            ...nextSave,
+            boosters: {
+              ...nextSave.boosters,
+              [req.boosterKey]: nextSave.boosters[req.boosterKey] + 1,
+            },
+          };
+        } else if (req.grantType === 'key') {
+          nextSave = {
+            ...nextSave,
+            levelKeys: nextSave.levelKeys + 1,
+          };
+        }
+
+        commitSave(nextSave);
+        if (txResult.deductedCoins > 0) {
+          analytics.track('coins_spent', {
+            amount: txResult.deductedCoins,
+            reason: req.reason,
+            unlockedByAd: true,
+          });
+        }
+        analytics.track('rewarded_ad_completed', {
+          track: `unlock_${req.featureId}`,
+          coinsSpent: txResult.deductedCoins,
+        });
+
+        const exec = req.onExecute;
+        setActiveUnlockRequest(null);
+        setUnlockAdState('idle');
+        setUnlockAdError(null);
+        soundEngine.playRewardCollect();
+
+        if (exec) {
+          exec();
+        } else {
+          pushValidationPopup({
+            code: `unlock_buy_${req.featureId}_ok`,
+            type: 'success',
+            title: t.unlockSpendSuccess,
+            message: `${req.featureName} +1`,
+            force: true,
+          });
+        }
+        return;
+      }
+
+      if (outcome.reason === 'dismissed_early') {
+        setActiveUnlockRequest(null);
+        setUnlockAdState('idle');
+        setUnlockAdError(null);
+        soundEngine.playInvalid();
+        pushValidationPopup({
+          code: 'ad_cancelled',
+          type: 'warning',
+          title: t.validationTitles.warning,
+          message: t.adCancelled,
+        });
+        return;
+      }
+
+      setUnlockAdError(outcome.errorMessage || t.adFailedOffline);
+    } finally {
+      unlockBusyRef.current = false;
+    }
+  }, [
+    activeUnlockRequest,
+    commitSave,
+    pushValidationPopup,
+    t.adCancelled,
+    t.adDailyCapReached,
+    t.adFailedOffline,
+    t.unlockSpendInsufficient,
+    t.unlockSpendSuccess,
     t.validationTitles.warning,
     todayKey,
   ]);
@@ -873,45 +1193,6 @@ export default function App() {
     },
     [commitSave]
   );
-
-  const handleBuyBooster = useCallback(
-    (booster: BoosterType, price: number): boolean => {
-      const prev = saveRef.current;
-      const tx = applyCoinTransaction(prev, -price, `buy_booster_${booster}`, undefined, 'store');
-      if (!tx.ok) {
-        return false;
-      }
-      soundEngine.playCoinCollect();
-      analytics.track('coins_spent', { amount: price, reason: `buy_${booster}` });
-      commitSave({
-        ...tx.save,
-        boosters: {
-          ...tx.save.boosters,
-          [booster]: tx.save.boosters[booster] + 1,
-        },
-      });
-      return true;
-    },
-    [commitSave]
-  );
-
-  const handleBuyLevelKeyWithCoins = useCallback((): boolean => {
-    const prev = saveRef.current;
-    const tx = applyCoinTransaction(
-      prev,
-      -REWARD_CONFIG.levelKeyCoinPrice,
-      'buy_level_key',
-      undefined,
-      'store'
-    );
-    if (!tx.ok) return false;
-    soundEngine.playCoinCollect();
-    commitSave({
-      ...tx.save,
-      levelKeys: tx.save.levelKeys + 1,
-    });
-    return true;
-  }, [commitSave]);
 
   const handleUnlockCampaignShortcut = useCallback(
     (levelId: number) => {
@@ -1656,6 +1937,8 @@ export default function App() {
           onSpendCoinsOrBooster={handleSpendCoinsOrBooster}
           onLevelComplete={handleLevelComplete}
           onWatchRewardedAd={(track, cb) => handleRequestRewardedTrack(track, cb)}
+          onRequestTripleCoins={handleRequestTripleCoins}
+          onRequestAdUnlockedAction={handleRequestCoinSpendUnlock}
           onNotifyPopup={pushValidationPopup}
           onNextLevel={() => void handleNextLevelPress()}
           onBackToMap={() => navigateTo('map')}
@@ -1696,8 +1979,7 @@ export default function App() {
           billingBusyProductId={billingBusyProductId}
           restoringPurchases={restoringPurchases}
           onWatchRewardedTrack={(track) => handleRequestRewardedTrack(track)}
-          onBuyBooster={handleBuyBooster}
-          onBuyLevelKeyWithCoins={handleBuyLevelKeyWithCoins}
+          onRequestAdUnlockedPurchase={handleRequestCoinSpendUnlock}
           onPurchasePlayProduct={(productId) => void handlePurchasePlayProduct(productId)}
           onRestorePurchases={() => void handleRestorePurchases()}
           onSelectTheme={handleSelectTheme}
@@ -1787,6 +2069,26 @@ export default function App() {
             setActiveAd(null);
             setAdLifecycleState('idle');
             setAdErrorMessage(null);
+          }}
+        />
+      )}
+
+      {activeUnlockRequest && (
+        <CoinSpendAdUnlockModal
+          t={t}
+          featureName={activeUnlockRequest.featureName}
+          coinCost={activeUnlockRequest.coinCost}
+          currentBalance={save.coins}
+          remainingDailyAds={getRemainingDailyAds(save, todayKey)}
+          dailyLimit={REWARD_CONFIG.dailyRewardedAdLimit}
+          adState={unlockAdState}
+          nativeAvailable={nativeAdMobAvailable}
+          errorMessage={unlockAdError}
+          onWatchAdUnlock={() => void handleStartCoinSpendUnlockAd()}
+          onCancel={() => {
+            setActiveUnlockRequest(null);
+            setUnlockAdState('idle');
+            setUnlockAdError(null);
           }}
         />
       )}
