@@ -61,7 +61,7 @@ import {
   RewardedAdTrack,
   ValidationPopupRequest,
 } from './game/types';
-import { adService } from './services/adService';
+import { adService, subscribeToNativeAdMobAvailability } from './services/adService';
 import { analytics } from './services/analytics';
 import { clampVolume, soundEngine } from './services/audio';
 import { billingService, PlayProductDetails } from './services/billingService';
@@ -211,7 +211,9 @@ export default function App() {
   const t = useMemo(() => getTranslations(effectiveLang), [effectiveLang]);
   const [todayKey, setTodayKey] = useState<string>(() => getTodayDateKey());
   const [weekKey, setWeekKey] = useState<string>(() => getCurrentWeekKey());
-  const nativeAdMobAvailable = adService.isNativeAdMobAvailable();
+  const [nativeAdMobAvailable, setNativeAdMobAvailable] = useState<boolean>(() =>
+    adService.isNativeAdMobAvailable()
+  );
   const nativeBillingAvailable = billingService.isNativePlayBillingAvailable();
 
   // Keep daily/weekly keys fresh across midnight boundaries & app resumes
@@ -425,12 +427,19 @@ export default function App() {
     };
   }, [isAuthenticatedReady, isAdminRoute, openDestinationTarget, pushValidationPopup]);
 
-  // Initialize native Google Mobile Ads SDK & preload Rewarded Interstitial once authenticated
+  // Reactively track native Android AdMob bridge readiness across late injection & foreground resume
+  useEffect(() => {
+    return subscribeToNativeAdMobAvailability((available) => {
+      setNativeAdMobAvailable((prev) => (prev === available ? prev : available));
+    });
+  }, []);
+
+  // Initialize native Google Mobile Ads SDK & preload Rewarded Interstitial once authenticated and bridge is ready
   useEffect(() => {
     if (!isAuthenticatedReady || isAdminRoute) return;
-    if (!adService.isNativeAdMobAvailable()) return;
+    if (!nativeAdMobAvailable || !adService.isNativeAdMobAvailable()) return;
     void adService.initializeAdMob();
-  }, [isAuthenticatedReady, isAdminRoute]);
+  }, [isAuthenticatedReady, isAdminRoute, nativeAdMobAvailable]);
 
   const scheduleCloudSync = useCallback(
     (nextSave: PlayerSaveData) => {

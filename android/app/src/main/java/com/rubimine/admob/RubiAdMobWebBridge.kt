@@ -16,16 +16,44 @@ class RubiAdMobWebBridge(
 ) {
     companion object {
         const val NATIVE_INTERFACE_NAME = "_RubiNativeAdMob"
+        const val READY_EVENT_NAME = "rubi-admob-ready"
 
         /**
          * Injects the Promise-based `window.RubiAndroidAdMob` facade backed by
          * `_RubiNativeAdMob` `@JavascriptInterface` methods.
+         *
+         * Safe to invoke repeatedly: skips re-registering when already initialized
+         * on the current document and emits `rubi-admob-ready` so late listeners sync.
          */
         val BRIDGE_BOOTSTRAP_JS: String = """
             (function() {
-              if (typeof window._RubiNativeAdMob === 'undefined') return;
-              var pending = Object.create(null);
-              var seq = 0;
+              if (typeof window === 'undefined') return;
+              if (typeof window._RubiNativeAdMob === 'undefined' || window._RubiNativeAdMob === null) {
+                return;
+              }
+
+              var READY_EVENT = '$READY_EVENT_NAME';
+              function emitReady() {
+                try {
+                  window.dispatchEvent(new CustomEvent(READY_EVENT, { detail: { available: true } }));
+                } catch (e) {
+                  try {
+                    var evt = document.createEvent('Event');
+                    evt.initEvent(READY_EVENT, true, true);
+                    window.dispatchEvent(evt);
+                  } catch (_) {}
+                }
+              }
+
+              // Avoid duplicate bridge registration or clobbering in-flight callbacks
+              if (window.RubiAndroidAdMob && window.RubiAndroidAdMob.__rubiBridgeInitialized === true) {
+                emitReady();
+                return;
+              }
+
+              var pending = window.__rubiAdMobPendingCallbacks || Object.create(null);
+              window.__rubiAdMobPendingCallbacks = pending;
+              var seq = window.__rubiAdMobCallbackSeq || 0;
 
               window.__rubiAdMobCallback = function(callbackId, payloadJson) {
                 var resolver = pending[callbackId];
@@ -40,7 +68,18 @@ class RubiAdMobWebBridge(
 
               function invokeAsync(methodName, arg) {
                 return new Promise(function(resolve) {
+                  if (typeof window._RubiNativeAdMob === 'undefined' || window._RubiNativeAdMob === null) {
+                    resolve({
+                      initialized: false,
+                      loaded: false,
+                      shown: false,
+                      earnedReward: false,
+                      error: 'Native Android AdMob interface unavailable'
+                    });
+                    return;
+                  }
                   var id = 'ri_' + (++seq) + '_' + Date.now();
+                  window.__rubiAdMobCallbackSeq = seq;
                   pending[id] = resolve;
                   try {
                     if (typeof arg === 'string') {
@@ -62,8 +101,9 @@ class RubiAdMobWebBridge(
               }
 
               window.RubiAndroidAdMob = {
+                __rubiBridgeInitialized: true,
                 isAvailable: function() {
-                  return true;
+                  return typeof window._RubiNativeAdMob !== 'undefined' && window._RubiNativeAdMob !== null;
                 },
                 initialize: function() {
                   return invokeAsync('initialize');
@@ -85,6 +125,8 @@ class RubiAdMobWebBridge(
                   return invokeAsync('showRewardedInterstitialAd', String(placement || 'rewarded_interstitial_transition'));
                 }
               };
+
+              emitReady();
             })();
         """.trimIndent()
     }

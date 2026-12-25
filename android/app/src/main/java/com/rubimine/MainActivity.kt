@@ -13,6 +13,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.getcapacitor.BridgeActivity
 import com.getcapacitor.BridgeWebViewClient
 import com.getcapacitor.PluginHandle
+import com.getcapacitor.android.R as CapacitorR
 import com.rubimine.admob.RubiAdMobWebBridge
 import com.rubimine.admob.RubiRewardedInterstitialManager
 import ee.forgr.capacitor.social.login.GoogleProvider
@@ -35,35 +36,74 @@ class MainActivity : BridgeActivity(), ModifiedMainActivityForSocialLoginPlugin 
 
     private var adManager: RubiRewardedInterstitialManager? = null
     private var adBridge: RubiAdMobWebBridge? = null
+    private var boundWebView: WebView? = null
+    private var nativeInterfaceAttached = false
+    private var adWebViewClientAttached = false
+
+    /**
+     * Capacitor's BridgeActivity.onCreate() inflates R.id.webview and calls load()
+     * immediately before Bridge.loadWebView() triggers webView.loadUrl(appUrl).
+     * Registering `_RubiNativeAdMob` here guarantees the native interface exists on
+     * the very first cold-launch page load without reloading the WebView.
+     */
+    override fun load() {
+        attachNativeAdMobInterface(findViewById(CapacitorR.id.webview))
+        super.load()
+        configureAdMobBridgeAfterLoad()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         configureAndroid16EdgeToEdge()
+        configureAdMobBridgeAfterLoad()
+    }
 
-        val currentBridge = this.bridge ?: return
-        val webView = currentBridge.webView ?: return
+    override fun onResume() {
+        super.onResume()
+        adBridge?.injectBridgeScript()
+    }
 
-        val manager = RubiRewardedInterstitialManager(this)
-        val jsBridge = RubiAdMobWebBridge(this, webView, manager)
+    private fun attachNativeAdMobInterface(webView: WebView?) {
+        if (webView == null) return
+        if (boundWebView === webView && nativeInterfaceAttached) return
+
+        val manager = adManager ?: RubiRewardedInterstitialManager(this)
+        val jsBridge = if (boundWebView === webView && adBridge != null) {
+            adBridge!!
+        } else {
+            RubiAdMobWebBridge(this, webView, manager)
+        }
 
         adManager = manager
         adBridge = jsBridge
+        boundWebView = webView
 
         webView.addJavascriptInterface(jsBridge, RubiAdMobWebBridge.NATIVE_INTERFACE_NAME)
+        nativeInterfaceAttached = true
+    }
 
-        // Preserve Capacitor's BridgeWebViewClient while ensuring window.RubiAndroidAdMob
-        // is injected immediately on every page load/navigation.
-        webView.webViewClient = object : BridgeWebViewClient(currentBridge) {
-            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                super.onPageStarted(view, url, favicon)
-                jsBridge.injectBridgeScript()
-            }
+    private fun configureAdMobBridgeAfterLoad() {
+        val currentBridge = this.bridge ?: return
+        val webView = currentBridge.webView ?: return
 
-            override fun onPageFinished(view: WebView?, url: String?) {
-                super.onPageFinished(view, url)
-                jsBridge.injectBridgeScript()
-            }
+        attachNativeAdMobInterface(webView)
+        val manager = adManager ?: return
+        val jsBridge = adBridge ?: return
+
+        // Register via Capacitor's Bridge.setWebViewClient so Bridge keeps its internal reference
+        if (!adWebViewClientAttached) {
+            currentBridge.setWebViewClient(object : BridgeWebViewClient(currentBridge) {
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    jsBridge.injectBridgeScript()
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    jsBridge.injectBridgeScript()
+                }
+            })
+            adWebViewClientAttached = true
         }
 
         jsBridge.injectBridgeScript()
@@ -136,6 +176,9 @@ class MainActivity : BridgeActivity(), ModifiedMainActivityForSocialLoginPlugin 
         adManager?.destroy()
         adManager = null
         adBridge = null
+        boundWebView = null
+        nativeInterfaceAttached = false
+        adWebViewClientAttached = false
         super.onDestroy()
     }
 }

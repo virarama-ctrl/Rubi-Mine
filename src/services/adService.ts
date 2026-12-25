@@ -829,3 +829,54 @@ export function createGameAdManager(config: AdUnitConfig = DEFAULT_ADMOB_TEST_CO
 }
 
 export const adService = new GameAdManager();
+
+export const ADMOB_READY_EVENT = 'rubi-admob-ready';
+
+/**
+ * Reactively monitors native Android AdMob bridge availability.
+ * Checks immediately on subscription, whenever the native WebView bridge emits
+ * `rubi-admob-ready`, and when the app returns to the foreground (`visibilitychange`,
+ * `focus`, `pageshow`). Returns a cleanup function that removes all listeners.
+ */
+export function subscribeToNativeAdMobAvailability(
+  onChange: (available: boolean) => void,
+  service: Pick<AdService, 'isNativeAdMobAvailable'> = adService
+): () => void {
+  if (typeof window === 'undefined') {
+    onChange(false);
+    return () => {};
+  }
+
+  let lastKnown = service.isNativeAdMobAvailable();
+  onChange(lastKnown);
+
+  const recheck = () => {
+    const next = service.isNativeAdMobAvailable();
+    if (next !== lastKnown) {
+      lastKnown = next;
+      onChange(next);
+    }
+  };
+
+  const onVisibilityChange = () => {
+    if (typeof document === 'undefined' || !document.hidden) {
+      recheck();
+    }
+  };
+
+  window.addEventListener(ADMOB_READY_EVENT, recheck);
+  window.addEventListener('focus', recheck);
+  window.addEventListener('pageshow', recheck);
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
+
+  return () => {
+    window.removeEventListener(ADMOB_READY_EVENT, recheck);
+    window.removeEventListener('focus', recheck);
+    window.removeEventListener('pageshow', recheck);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    }
+  };
+}

@@ -2,13 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import {
+  ADMOB_READY_EVENT,
   createGameAdManager,
   DEFAULT_ADMOB_TEST_CONFIG,
   NativeAndroidAdMobBridge,
   OFFICIAL_TEST_ADMOB_IDS,
   PRODUCTION_ADMOB_RELEASE_IDS,
   resolveAdMobConfig,
+  subscribeToNativeAdMobAvailability,
 } from './adService';
 import {
   applyVerifiedRewardedAdCompletion,
@@ -559,4 +562,239 @@ test('Native Android Google Sign-In and Android 16 edge-to-edge are configured i
     webClient,
     'Web OAuth client (client_type 3) must match firebase-applet-config.json oAuthClientId'
   );
+});
+
+test('Bridge-ready subscription handles late injection, foreground resume, duplicate events, and cleanup', async () => {
+  type Listener = () => void;
+  const winListeners = new Map<string, Set<Listener>>();
+  const docListeners = new Map<string, Set<Listener>>();
+
+  const add = (map: Map<string, Set<Listener>>, type: string, cb: Listener) => {
+    let set = map.get(type);
+    if (!set) {
+      set = new Set();
+      map.set(type, set);
+    }
+    set.add(cb);
+  };
+  const remove = (map: Map<string, Set<Listener>>, type: string, cb: Listener) => {
+    map.get(type)?.delete(cb);
+  };
+  const emit = (map: Map<string, Set<Listener>>, type: string) => {
+    for (const cb of [...(map.get(type) ?? [])]) cb();
+  };
+
+  const g = globalThis as unknown as {
+    window?: Record<string, unknown>;
+    document?: { hidden: boolean; addEventListener: Function; removeEventListener: Function };
+    navigator?: { onLine?: boolean };
+  };
+  const prevWindow = g.window;
+  const prevDocument = g.document;
+  const prevNavigator = g.navigator;
+
+  const mockWindow: Record<string, unknown> = {
+    addEventListener: (type: string, cb: Listener) => add(winListeners, type, cb),
+    removeEventListener: (type: string, cb: Listener) => remove(winListeners, type, cb),
+  };
+  const mockDocument = {
+    hidden: false,
+    addEventListener: (type: string, cb: Listener) => add(docListeners, type, cb),
+    removeEventListener: (type: string, cb: Listener) => remove(docListeners, type, cb),
+  };
+
+  g.window = mockWindow;
+  g.document = mockDocument;
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { onLine: true },
+    configurable: true,
+    writable: true,
+  });
+
+  try {
+    const manager = createGameAdManager();
+    const seen: boolean[] = [];
+    let initCalls = 0;
+
+    // 1. Web preview / cold start before native injection reports unavailable
+    const unsubscribe = subscribeToNativeAdMobAvailability((available) => {
+      seen.push(available);
+      if (available) {
+        void manager.initializeAdMob();
+      }
+    }, manager);
+
+    assert.deepEqual(seen, [false]);
+    assert.equal(manager.isNativeAdMobAvailable(), false);
+    const earlyInit = await manager.initializeAdMob();
+    assert.equal(earlyInit.initialized, false);
+    assert.equal(initCalls, 0);
+
+    // 2. Native bridge appears later and fires `rubi-admob-ready`
+    mockWindow.RubiAndroidAdMob = {
+      isAvailable: () => true,
+      initialize: async () => {
+        initCalls += 1;
+        return { initialized: true, usingTestIds: true };
+      },
+      preloadRewardedInterstitialAd: async () => ({ loaded: true }),
+      loadRewardedInterstitialAd: async () => ({ loaded: true }),
+      showRewardedInterstitialAd: async () => ({
+        shown: true,
+        earnedReward: false,
+        dismissed: true,
+      }),
+    } satisfies NativeAndroidAdMobBridge;
+
+    emit(winListeners, ADMOB_READY_EVENT);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    assert.deepEqual(seen, [false, true]);
+    assert.equal(manager.isNativeAdMobAvailable(), true);
+    assert.equal(initCalls, 1);
+
+    // 3. Repeated ready / focus / foreground events do not duplicate init or emit redundant changes
+    emit(winListeners, ADMOB_READY_EVENT);
+    emit(winListeners, 'focus');
+    emit(winListeners, 'pageshow');
+    mockDocument.hidden = true;
+    emit(docListeners, 'visibilitychange');
+    mockDocument.hidden = false;
+    emit(docListeners, 'visibilitychange');
+    await Promise.resolve();
+
+    assert.deepEqual(seen, [false, true]);
+    assert.equal(initCalls, 1);
+
+    // 4. Cleanup removes all listeners
+    unsubscribe();
+    assert.equal(winListeners.get(ADMOB_READY_EVENT)?.size ?? 0, 0);
+    assert.equal(winListeners.get('focus')?.size ?? 0, 0);
+    assert.equal(winListeners.get('pageshow')?.size ?? 0, 0);
+    assert.equal(docListeners.get('visibilitychange')?.size ?? 0, 0);
+
+    // 5. After cleanup, further state changes do not notify
+    delete mockWindow.RubiAndroidAdMob;
+    emit(winListeners, ADMOB_READY_EVENT);
+    assert.deepEqual(seen, [false, true]);
+
+    // 6. Re-subscribing after foreground return detects unavailable again
+    const seenAfterReturn: boolean[] = [];
+    const unsub2 = subscribeToNativeAdMobAvailability((available) => {
+      seenAfterReturn.push(available);
+    }, manager);
+    assert.deepEqual(seenAfterReturn, [false]);
+    mockWindow.RubiAndroidAdMob = { isAvailable: () => true } satisfies NativeAndroidAdMobBridge;
+    mockDocument.hidden = false;
+    emit(docListeners, 'visibilitychange');
+    assert.deepEqual(seenAfterReturn, [false, true]);
+    unsub2();
+  } finally {
+    if (prevWindow === undefined) delete g.window;
+    else g.window = prevWindow;
+    if (prevDocument === undefined) delete g.document;
+    else g.document = prevDocument;
+    if (prevNavigator === undefined) delete g.navigator;
+    else {
+      Object.defineProperty(globalThis, 'navigator', {
+        value: prevNavigator,
+        configurable: true,
+        writable: true,
+      });
+    }
+  }
+});
+
+test('MainActivity registers _RubiNativeAdMob before Capacitor loadUrl and RubiAdMobWebBridge bootstrap is idempotent', () => {
+  const root = process.cwd();
+  const mainActivity = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/com/rubimine/MainActivity.kt'),
+    'utf8'
+  );
+  const bridgeKt = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/com/rubimine/admob/RubiAdMobWebBridge.kt'),
+    'utf8'
+  );
+  const appTsx = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
+
+  // MainActivity overrides load(), attaches native interface BEFORE super.load(),
+  // uses currentBridge.setWebViewClient(), and never blindly calls webView.reload()
+  const attachIdx = mainActivity.indexOf('attachNativeAdMobInterface(findViewById(');
+  const superLoadIdx = mainActivity.indexOf('super.load()');
+  assert.ok(attachIdx > -1 && superLoadIdx > attachIdx, 'must attach bridge before super.load()');
+  assert.match(mainActivity, /override fun load\(\)/);
+  assert.match(mainActivity, /currentBridge\.setWebViewClient\(/);
+  assert.doesNotMatch(mainActivity, /webView\.webViewClient\s*=/);
+  assert.doesNotMatch(mainActivity, /\.reload\(\)/);
+  assert.match(mainActivity, /override fun onResume\(\)/);
+
+  // App.tsx uses reactive readiness subscription with initializeAdMob dependency
+  assert.match(appTsx, /subscribeToNativeAdMobAvailability\(/);
+  assert.match(appTsx, /\[isAuthenticatedReady,\s*isAdminRoute,\s*nativeAdMobAvailable\]/);
+
+  // Extract actual Kotlin BRIDGE_BOOTSTRAP_JS and run it inside node:vm
+  const jsMatch = bridgeKt.match(/val BRIDGE_BOOTSTRAP_JS:\s*String\s*=\s*"""([\s\S]*?)"""/);
+  assert.ok(jsMatch, 'BRIDGE_BOOTSTRAP_JS must exist in RubiAdMobWebBridge.kt');
+  const bootstrapJs = jsMatch[1].replaceAll('$READY_EVENT_NAME', ADMOB_READY_EVENT);
+
+  const createSandbox = (nativeInterface?: Record<string, unknown>) => {
+    const dispatched: string[] = [];
+    const sandboxWindow: Record<string, unknown> = {
+      dispatchEvent: (evt: { type?: string }) => {
+        if (evt?.type) dispatched.push(evt.type);
+        return true;
+      },
+    };
+    if (nativeInterface) sandboxWindow._RubiNativeAdMob = nativeInterface;
+    const context = vm.createContext({
+      window: sandboxWindow,
+      CustomEvent: class {
+        type: string;
+        detail: unknown;
+        constructor(type: string, init?: { detail?: unknown }) {
+          this.type = type;
+          this.detail = init?.detail;
+        }
+      },
+    });
+    return { context, sandboxWindow, dispatched };
+  };
+
+  // Case A: Without native interface, RubiAndroidAdMob MUST NOT be exposed and no ready event fires
+  const missingEnv = createSandbox();
+  vm.runInContext(bootstrapJs, missingEnv.context);
+  assert.equal(missingEnv.sandboxWindow.RubiAndroidAdMob, undefined);
+  assert.deepEqual(missingEnv.dispatched, []);
+
+  // Case B: With native interface, bridge is exposed, emits rubi-admob-ready, and handles repeat runs idempotently
+  const nativeStub = {
+    isRewardedInterstitialReady: () => true,
+    initialize: () => {},
+    preloadRewardedInterstitialAd: () => {},
+    loadRewardedInterstitialAd: () => {},
+    showRewardedInterstitialAd: () => {},
+  };
+  const nativeEnv = createSandbox(nativeStub);
+  vm.runInContext(bootstrapJs, nativeEnv.context);
+  const firstBridge = nativeEnv.sandboxWindow.RubiAndroidAdMob as NativeAndroidAdMobBridge & {
+    __rubiBridgeInitialized?: boolean;
+  };
+  assert.ok(firstBridge, 'window.RubiAndroidAdMob should be defined');
+  assert.equal(firstBridge.__rubiBridgeInitialized, true);
+  assert.equal(firstBridge.isAvailable(), true);
+  assert.equal(firstBridge.isRewardedInterstitialReady?.(), true);
+  assert.deepEqual(nativeEnv.dispatched, [ADMOB_READY_EVENT]);
+
+  // Repeat execution must NOT replace the bridge object or clear pending callbacks
+  const pendingMap = nativeEnv.sandboxWindow.__rubiAdMobPendingCallbacks as Record<string, unknown>;
+  pendingMap['inflight_1'] = () => {};
+  vm.runInContext(bootstrapJs, nativeEnv.context);
+  assert.equal(nativeEnv.sandboxWindow.RubiAndroidAdMob, firstBridge);
+  assert.ok(pendingMap['inflight_1'], 'pending callback map must be preserved');
+  assert.equal(nativeEnv.dispatched.length, 2);
+
+  // If native interface disappears, isAvailable() dynamically returns false
+  delete nativeEnv.sandboxWindow._RubiNativeAdMob;
+  assert.equal(firstBridge.isAvailable(), false);
 });
